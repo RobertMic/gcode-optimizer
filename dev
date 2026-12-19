@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Make, test, merge and remove the worktree of a change. For work on this tool, not for a print.
+
+usage: ./dev new NAME             a worktree and branch from the latest main, with the Rust tools built
+       ./dev list                 each worktree: commits, uncommitted files, result on GitHub
+       ./dev setup [NAME]         build the Rust tools of a worktree
+       ./dev test [NAME]          the cheap tests, here
+       ./dev ci [NAME]            push the branch and wait for the full suite on GitHub
+              --only quick|SAMPLE     run only this part; it never counts for a merge
+              --again                 run it again, although this commit has a result
+       ./dev merge [NAME]         rebase if main moved, push, wait for the tests, merge into main, update the main
+                                  checkout, then clean (not if you are in the folder to remove)
+              --keep                  do not clean
+       ./dev clean NAME           remove a merged worktree and its branch, here and on GitHub
+       ./dev update               bring the main checkout to the latest main and build it
+
+NAME is a branch or the folder of its worktree. Without it, the command uses the worktree you are in.
+It never removes work that is not in main, and it never goes around a rule of GitHub. Exit 1: it stopped; the last line
+says why. Exit 2: wrong options.
+"""
+import sys
+if sys.version_info < (3, 11):      # macOS's own python3 is older
+    import os
+    new = '/opt/homebrew/bin/python3'
+    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
+        os.execv(new, [new] + sys.argv)
+    sys.exit('needs Python 3.11 or newer')
+import argparse, json, os, re, shutil, subprocess, sys, time
+
+REPO = os.path.dirname(os.path.realpath(__file__))      # any worktree of the project
+WORKFLOW = 'tests.yml'
+POLL = 15           # seconds between two looks at a run
+APPEAR = 60         # seconds that a run may need to show up after a push
+PRIVATE = ('projects/', 'prints/', 'runs/')
+BUILT = re.compile(r'(^|/)(verifier/target|__pycache__)/|(^|/)\.DS_Store$')      # ignored files that nobody will miss
+OFFLINE = re.compile(r'unable to access|timed? ?out|could not resolve|connection|error connecting|HTTP 5\d\d', re.I)
+
+
+class Stop(Exception):
+    pass
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def call(cmd, cwd, tries=1, limit=None):
+    """The result of a command. Only a network fault is tried again."""
+    for left in reversed(range(tries)):
+        try:
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limit)
+        except subprocess.TimeoutExpired:
+            r = subprocess.CompletedProcess(cmd, 1, '', f'{" ".join(cmd[:2])}: connection timed out')
+        except FileNotFoundError:
+            raise Stop(f'{cmd[0]} is not installed')
+        if r.returncode == 0 or not left or not OFFLINE.search(r.stderr):
+            return r
+        time.sleep(5)
+
+
+def done(r):
+    if r.returncode:
+        raise Stop((r.stderr or r.stdout).strip())
+    return r.stdout.strip()
+
+
+def git(cwd, *args):
+    return done(call(['git', *args], cwd))
+
+
+def ok(cwd, *args):
+    return call(['git', *args], cwd).returncode == 0
+
+
+def remote(cwd, *args):
+    return call(['git', *args], cwd, tries=3, limit=90)
+
+
+def gh(*args):
+    return done(call(['gh', *args], main_checkout(), tries=5, limit=60))
+
+
+# --- worktrees
+
+def trees():
+    """[(folder, branch or None)], the main checkout first."""
+    found = []
+    for block in git(REPO, 'worktree', 'list', '--porcelain').split('\n\n'):
+        lines = dict((l.split(' ', 1) + [''])[:2] for l in block.splitlines())
+        if 'worktree' in lines and 'prunable' not in lines:
+            found.append((os.path.realpath(lines['worktree']), lines.get('branch', '').removeprefix('refs/heads/') or None))
+    return found
+
+
+def main_checkout():
+    return trees()[0][0]
+
+
+def inside(folder):
+    try:
+        here = os.path.realpath(os.getcwd())
+    except FileNotFoundError:
+        return False
+    return here == folder or here.startswith(folder + os.sep)
+
+
+def pick(name):
+    """(folder, branch) of the worktree that is meant."""
+    others = trees()[1:]
+    if name:
+        hits = [t for t in others if name == t[1]] or [t for t in others if name == os.path.basename(t[0])]
+    else:
+        hits = [t for t in others if inside(t[0])]
+    if not hits:
+        raise Stop(f'no worktree "{name}"; see ./dev list' if name else 'you are not in the worktree of a change: give its NAME (./dev list)')
+    folder, branch = hits[0]
+    if branch in (None, 'main'):
+        raise Stop(f'{folder} has no branch of its own: git switch -c NAME')
+    return folder, branch
+
+
+def build(folder):
+    path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
+    if not shutil.which('cargo', path=path):
+        raise Stop('cargo is not installed: the Rust tools are not built')
+    low = ['taskpolicy', '-b'] if shutil.which('taskpolicy') else []        # leave the fast cores to the user
+    say('building the Rust tools ...')
+    r = subprocess.run(low + ['cargo', 'build', '--release', '--quiet'], cwd=os.path.join(folder, 'verifier'), env={**os.environ, 'PATH': path})
+    if r.returncode:
+        raise Stop('the Rust build failed')
+
+
+def new(name):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name) or name == 'main':
+        raise Stop('NAME: letters, digits, dot, dash and underscore')
+    main = main_checkout()
+    folder = os.path.join(main, '.claude', 'worktrees', name)
+    done(remote(main, 'fetch', '--prune', 'origin'))
+    if os.path.exists(folder) or ok(main, 'rev-parse', '-q', '--verify', f'refs/heads/{name}') or ok(main, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{name}'):
+        raise Stop(f'"{name}" exists already: use another name')
+    git(main, 'worktree', 'add', '--no-track', '-b', name, folder, 'origin/main')
+    build(folder)
+    say(f'ready: cd {folder}')
+
+
+def overview():
+    (main, _), *others = trees()
+    done(remote(main, 'fetch', '--prune', 'origin'))
+    if not others:
+        say('no worktrees')
+        return
+    runs = json.loads(gh('run', 'list', '--workflow', WORKFLOW, '--limit', '50', '--json', 'headSha,status,conclusion,displayTitle'))
+    for folder, branch in others:
+        behind, ahead = git(folder, 'rev-list', '--left-right', '--count', 'origin/main...HEAD').split()
+        files = len(git(folder, 'status', '--porcelain').splitlines())
+        head = git(folder, 'rev-parse', 'HEAD')
+        run = next((r for r in runs if r['headSha'] == head and full(r)), None)
+        say(f"{branch or '(no branch)'}: {ahead} commits, {behind} behind main, {files} uncommitted files, "
+            f"GitHub: {(run['conclusion'] or run['status']) if run else 'not tested'}\n    {folder}")
+
+
+# --- tests on GitHub
+
+def full(run):
+    return run['displayTitle'].startswith('tests: all @')
+
+
+def publish(folder, branch):
+    """Push the branch. True if GitHub did not have this commit yet."""
+    if git(folder, 'status', '--porcelain'):
+        raise Stop('there are uncommitted files: commit them first')
+    names = git(folder, 'diff', '--name-only', 'origin/main...HEAD').splitlines()
+    private = [n for n in names if n.startswith(PRIVATE)]
+    if private:
+        raise Stop(f'private files must not go to the public repository: {", ".join(private)}')
+    if os.path.exists(os.path.join(folder, 'tests', 'test_docs.py')):      # it also looks for private text, so run it before the push
+        r = call([sys.executable, '-B', 'test_docs.py'], os.path.join(folder, 'tests'))
+        if r.returncode:
+            raise Stop(f'{r.stderr.strip()}\ntests/test_docs.py failed: nothing is pushed')
+    head = git(folder, 'rev-parse', 'HEAD')
+    if call(['git', 'rev-parse', f'origin/{branch}'], folder).stdout.strip() == head:
+        return False
+    # only over commits that this worktree has seen
+    done(remote(folder, 'push', '--force-with-lease', '--force-if-includes', '-u', 'origin', f'HEAD:refs/heads/{branch}'))
+    return True
+
+
+def start(branch, only='all'):
+    out = gh('workflow', 'run', WORKFLOW, '--ref', branch, '-f', f'only={only}')
+    found = re.search(r'/runs/(\d+)', out)
+    if not found:
+        raise Stop(f'started, but gh did not name the run: gh run list --branch {branch}')
+    return int(found[1])
+
+
+def find(branch, sha):
+    """The newest full run of this commit that was not stopped."""
+    runs = json.loads(gh('run', 'list', '--workflow', WORKFLOW, '--branch', branch, '--commit', sha, '--json', 'databaseId,conclusion,displayTitle'))
+    return next((r['databaseId'] for r in runs if full(r) and r['conclusion'] != 'cancelled'), None)
+
+
+def wait(run):
+    """Stop unless the run passes."""
+    t, told = time.time(), False
+    while True:
+        r = json.loads(gh('run', 'view', str(run), '--json', 'status,conclusion,url'))
+        if r['status'] == 'completed':
+            break
+        if not told:
+            say(f"waiting for {r['url']}")
+            told = True
+        time.sleep(POLL)
+    if r['conclusion'] == 'success':
+        say(f'the tests passed ({time.time() - t:.0f} s waited)' if told else 'the tests passed before')
+        return
+    if r['conclusion'] != 'cancelled':
+        try:
+            log = gh('run', 'view', str(run), '--log-failed')
+        except Stop as e:
+            log = f'no log: {e}'
+        say('\n'.join(re.sub(r'^.*?\d{4}-\d\d-\d\dT[\d:.]+Z ?', '', l) for l in log.splitlines()[-60:]))
+    raise Stop(f"the run ended with \"{r['conclusion']}\": {r['url']}")
+
+
+def ci(folder, branch, only=None, again=False):
+    fresh = publish(folder, branch)
+    if only and only != 'all':
+        return wait(start(branch, only))
+    sha = git(folder, 'rev-parse', 'HEAD')
+    run = None if again and not fresh else find(branch, sha)
+    end = time.time() + (APPEAR if fresh else 0)
+    while run is None and time.time() < end:
+        time.sleep(5)
+        run = find(branch, sha)
+    wait(run or start(branch))
+
+
+# --- merge and clean
+
+def rebase(folder):
+    if ok(folder, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD'):
+        return
+    say('main moved: rebasing')
+    r = call(['git', 'rebase', 'origin/main'], folder)
+    if r.returncode:
+        files = git(folder, 'diff', '--name-only', '--diff-filter=U').splitlines()
+        call(['git', 'rebase', '--abort'], folder)
+        raise Stop(f'the rebase has conflicts in {", ".join(files)}. The branch is as before. In {folder}, run '
+                   'git rebase origin/main and solve them, then start this command again' if files else (r.stderr or r.stdout).strip())
+
+
+def merge(folder, branch, keep=False):
+    if git(folder, 'status', '--porcelain'):
+        raise Stop('there are uncommitted files: commit them first')
+    for _ in range(3):          # another session can merge while the tests run
+        done(remote(folder, 'fetch', '--prune', 'origin'))
+        if ok(folder, 'merge-base', '--is-ancestor', 'HEAD', 'origin/main'):
+            raise Stop(f'nothing to merge: all commits are in main. To remove it: ./dev clean {branch}')
+        rebase(folder)
+        ci(folder, branch)
+        sha = git(folder, 'rev-parse', 'HEAD')
+        r = remote(folder, 'push', 'origin', f'{sha}:refs/heads/main')
+        if r.returncode == 0:
+            break
+        done(remote(folder, 'fetch', 'origin'))
+        if ok(folder, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD'):
+            raise Stop(f'GitHub refused the merge:\n{r.stderr.strip()}')
+    else:
+        raise Stop('main moved three times during the tests: start again later')
+    say(f'merged {sha[:7]} into main')
+    late, steps = [], [update]
+    if inside(folder):          # a shell in a removed folder is of no use
+        say(f'to remove the worktree: cd {main_checkout()} && ./dev clean {branch}')
+    elif not keep:
+        steps.append(lambda: clean(folder, branch))
+    for step in steps:
+        try:
+            step()
+        except Stop as e:
+            late.append(str(e))
+    if late:
+        raise Stop('The merge is done, but: ' + '\nAlso: '.join(late))
+
+
+def update():
+    main, branch = trees()[0]
+    done(remote(main, 'fetch', '--prune', 'origin'))
+    if branch != 'main':
+        raise Stop(f'the main checkout is on "{branch}", not on main: it is not updated')
+    git(main, 'merge', '--ff-only', 'origin/main')
+    say(f"main checkout: {git(main, 'log', '-1', '--format=%h %s')}")
+    build(main)         # takes no time if Rust did not change
+
+
+def clean(folder, branch):
+    main = main_checkout()
+    if inside(folder):
+        raise Stop(f'you are in the folder to remove. Run: cd {main} && ./dev clean {branch}')
+    done(remote(main, 'fetch', '--prune', 'origin'))
+    if not ok(main, 'merge-base', '--is-ancestor', f'refs/heads/{branch}', 'origin/main'):
+        raise Stop(f'"{branch}" has commits that are not in main: nothing is removed')
+    lines = git(folder, 'status', '--porcelain', '--ignored').splitlines()
+    lost = [l[3:] for l in lines if not (l.startswith('!!') and BUILT.search(l[3:]))]
+    if lost:
+        raise Stop(f'{folder} has files that are only there: {", ".join(lost[:10])}. Nothing is removed')
+    there = call(['git', 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{branch}'], main).stdout.strip()
+    git(main, 'worktree', 'remove', folder)
+    git(main, 'branch', '-D', branch)       # -d would compare with the main checkout, which can be older
+    if there and ok(main, 'merge-base', '--is-ancestor', there, 'origin/main'):
+        done(remote(main, 'push', f'--force-with-lease=refs/heads/{branch}:{there}', 'origin', f':refs/heads/{branch}'))
+    elif there:
+        raise Stop(f'the worktree is removed, but origin/{branch} has commits that are not in main: it stays on GitHub')
+    say(f'removed {branch}')
+
+
+def main():
+    p = argparse.ArgumentParser(prog='./dev', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
+    sub = p.add_subparsers(dest='do', required=True, metavar='', help=argparse.SUPPRESS)
+    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update'):
+        s = sub.add_parser(name)
+        if name not in ('list', 'update'):
+            s.add_argument('name', metavar='NAME', nargs=None if name in ('new', 'clean') else '?')
+        if name == 'ci':
+            s.add_argument('--only', metavar='quick|SAMPLE')
+            s.add_argument('--again', action='store_true')
+        if name == 'merge':
+            s.add_argument('--keep', action='store_true')
+    if not sys.argv[1:]:
+        p.print_help()
+        return 2
+    a = p.parse_args()
+    try:
+        if a.do == 'new':
+            new(a.name)
+        elif a.do == 'list':
+            overview()
+        elif a.do == 'update':
+            update()
+        elif a.do == 'setup':
+            build(pick(a.name)[0])
+        elif a.do == 'test':
+            return subprocess.run([sys.executable, os.path.join(pick(a.name)[0], 'tests', 'run.py'), '--quick']).returncode
+        elif a.do == 'ci':
+            done(remote(REPO, 'fetch', '--prune', 'origin'))
+            ci(*pick(a.name), a.only, a.again)
+        elif a.do == 'merge':
+            merge(*pick(a.name), a.keep)
+        elif a.do == 'clean':
+            clean(*pick(a.name))
+    except Stop as e:
+        print(f'stopped: {e}', file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print('stopped. A run on GitHub continues', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -16,8 +16,8 @@ SCRIPTS = sorted(os.path.basename(p) for p in glob.glob(os.path.join(helpers.ROO
 class Docs(unittest.TestCase):
     def test_every_option_is_in_the_cli_reference(self):
         cli = read('docs', 'CLI.md')
-        for name in SCRIPTS:
-            for option in re.findall(r"add_argument\(\s*'(--[a-z][a-z0-9-]*)'", read('scripts', name)):
+        for name in ['scripts/' + n for n in SCRIPTS] + ['dev']:
+            for option in re.findall(r"add_argument\(\s*'(--[a-z][a-z0-9-]*)'", read(name)):
                 self.assertIn(option, cli, f'{name} has {option}')
 
     def test_every_script_is_in_the_readme(self):
@@ -50,7 +50,7 @@ class Docs(unittest.TestCase):
     def test_nothing_private(self):
         """No mail address, home network address or printer serial number: the folder may be published."""
         private = re.compile(r'[\w.+-]+@[\w-]+\.[a-z]{2,}\b|\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|\b00M[0-9A-Z]{12}\b')
-        for doc in DOCS + ['config.toml'] + ['scripts/' + n for n in SCRIPTS]:
+        for doc in DOCS + ['config.toml', 'dev'] + ['scripts/' + n for n in SCRIPTS]:
             found = private.search(read(doc).replace('192.168.1.50', 'EXAMPLE'))      # the example in printer.py
             self.assertIsNone(found, f'{doc}: {found and found.group()[:3]}...')
 

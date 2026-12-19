@@ -13,11 +13,12 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 
 | To do | Command |
 |---|---|
+| Push, wait, and see what failed | `./dev ci` |
+| Run one sample print or the cheap tests | `./dev ci --only sign`, `./dev ci --only quick` |
+| Merge | `./dev merge NAME` |
 | Find the run of your last push | `gh run list --branch BRANCH --limit 1` |
 | Wait for the result | `gh run watch RUN_ID --exit-status` |
 | See what failed | `gh run view RUN_ID --log-failed` |
-| Run one sample print | `gh workflow run tests.yml --ref BRANCH -f only=sign` |
-| Run only the cheap tests | `gh workflow run tests.yml --ref BRANCH -f only=quick` |
 | Run everything again | `gh workflow run tests.yml --ref BRANCH` |
 
 ## The rule for `main`
@@ -30,8 +31,15 @@ A GitHub ruleset protects `main`. There is no exception, also not for the owner:
 
 Tested on 2026-12-18: GitHub refused a push to `main` while the run was not finished ("Required status check "gate" is expected").
 
-There are no pull requests. After `gate` passed, push the same commit: `git push origin HEAD:main`.
-If another branch was merged first, GitHub refuses the push. Rebase on `origin/main`, push the branch and wait for a new run.
+There are no pull requests. `./dev merge` pushes the commit that passed to `main`. If another branch was merged first, GitHub
+refuses the push. Then the command rebases, pushes the branch and waits for a new run, three times at most.
+
+How `./dev` decides (tests in `tests/test_dev.py`, with real git and a pretend GitHub):
+
+- It looks for a full run of exactly this commit, and starts one if a push did not. A run that passed counts; it does not repeat it.
+- It tries again after a network fault only. `git pull` failed once with a timeout after a merge, and the main checkout stayed old.
+- Before each push it runs `tests/test_docs.py`, which looks for private text, and refuses files in `projects/`, `prints/` and `runs/`.
+- It never forces a push over commits that the worktree has not seen, and never removes files that are only in a worktree.
 
 A partial run (`-f only=...`) shows the check "partial run, no gate". It never counts for a merge.
 A branch can change its own workflow file, and GitHub cannot prevent that. Never make `gate` or a test weaker to merge.
@@ -44,6 +52,8 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
   `python3 tests/run.py NAME` stop with the same text.
 - `python3 tests/run.py --quick` skips the marked classes. On the Mac it runs two tests at a time on the efficiency
   cores. It takes about half a minute.
+- A test that starts many programs is about five times slower on the efficiency cores: `test_dev` needs 6 s on the fast
+  cores and 27 s there. It makes its git repositories once and copies them for each test.
 - `--yes-the-meat-bag-said-its-ok` runs the expensive tests on the Mac. Only the user decides this. An assistant must not
   add it unless the user said so in the same conversation.
 

@@ -231,6 +231,7 @@ If GitHub is down, `python3 tests/run.py --yes-the-meat-bag-said-its-ok` runs ev
 for some minutes.
 
 Each change has its own folder in `.claude/worktrees/` and its own branch, so that sessions do not get in each other's way.
+`./dev new NAME` makes them, `./dev list` shows them, and `./dev merge NAME` tests, merges and removes them.
 This folder stays on `main`: it is the copy you print with. Your `projects/`, `prints/` and `config.toml` stay here.
 The repository is public, so what is pushed can be read by anyone: never commit anything from `projects/`.
 

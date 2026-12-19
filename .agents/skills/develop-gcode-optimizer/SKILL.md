@@ -18,30 +18,33 @@ Several sessions work at the same time. The main checkout is the copy the user p
 do not edit code there, switch its branch or commit in it. `projects/`, `prints/`, `runs/` and the user's own edits to
 `config.toml` are only there. Never change the user's values in `config.toml` on a branch.
 
-1. Start, from the main checkout. If the app already gave you a worktree, use that one and only make the branch.
+`./dev` does the steps. `./dev --help` lists all commands. Run it from the main checkout, or from your worktree without NAME.
+
+1. Start from the main checkout. This makes `.claude/worktrees/NAME` and the branch NAME from the latest `main`, and builds the
+   Rust tools. If the app already gave you a worktree, use that one: make the branch, then run `./dev setup`.
 
    ```bash
-   git fetch origin && git worktree add .claude/worktrees/NAME -b NAME origin/main
+   ./dev new NAME
    ```
 
-2. Work in that folder. A new worktree has no Rust tools yet: build them if you run a script that needs them.
-3. Commit and push the branch. The full test suite then starts on GitHub. Push whenever you want a result.
-4. Merge only when the user agrees and everything in "Done means" is true:
+2. Work and commit in that folder. `./dev list` shows all worktrees.
+3. Test on GitHub whenever you want a result. This pushes the branch and waits for the full suite, so run it in the background:
 
    ```bash
-   git fetch origin && git rebase origin/main && git push --force-with-lease origin NAME
+   ./dev ci
    ```
 
-   Wait until the run of this commit passes. Then push the same commit to `main`:
+4. Merge only when the user agrees and everything in "Done means" is true. This rebases if `main` moved, waits for the tests of
+   that commit, merges it, updates the main checkout, and removes the worktree and the branch. Run it in the background, from the
+   main checkout, because it does not remove the folder you are in:
 
    ```bash
-   git push origin HEAD:main
+   ./dev merge NAME
    ```
 
-   If GitHub refuses, `main` moved or the check is missing. Do this step again. Do not look for a way around the rule.
-5. Clean up. In the main checkout, run `git pull --ff-only`, and build if Rust changed. Then run
-   `git worktree remove .claude/worktrees/NAME`, `git branch -d NAME` and `git push origin --delete NAME`.
-   Look at the worktree before you remove it: ignored files in it are lost. Do not remove the worktree of another session.
+   If it stops, the last line says why. Solve a conflict in the worktree, then run it again. Do not look for a way around a rule.
+5. `./dev clean NAME` removes a merged worktree that is still there. It refuses if work would be lost. Do not remove the worktree
+   of another session.
 
 ## Rules
 
@@ -68,10 +71,10 @@ python3 tests/run.py --quick
 ```
 
 This runs the cheap tests in about half a minute and slices nothing. **Everything that slices runs on GitHub only**, because it makes
-the user's Mac slow. Push the branch and wait, in the background, for the run that starts (docs/CI.md):
+the user's Mac slow. Commit, then push and wait in the background (docs/CI.md):
 
 ```bash
-gh run watch RUN_ID --exit-status
+./dev ci
 ```
 
 The expensive tests refuse to run here. `--yes-the-meat-bag-said-its-ok` overrides that. Use it only if the user said so in this

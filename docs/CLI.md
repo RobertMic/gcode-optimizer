@@ -143,5 +143,11 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--dry]` | Reorders. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
 | `python3 tests/run.py --quick` | The cheap tests. Nothing is sliced |
 | `python3 tests/run.py [NAME]` | All tests, or only matching samples. On GitHub only; exit 2 elsewhere, unless the user allows `--yes-the-meat-bag-said-its-ok` |
+| `./dev new NAME`, `./dev setup [NAME]` | For a change to this tool: makes a worktree and branch from the latest `main` and builds the Rust tools; `setup` only builds |
+| `./dev list` | Each worktree: commits, uncommitted files, result on GitHub |
+| `./dev test [NAME]` | The cheap tests of a worktree |
+| `./dev ci [NAME] [--only quick\|SAMPLE] [--again]` | Pushes the branch and waits for the full suite, or for one part of it. `--again` repeats a run that has a result |
+| `./dev merge [NAME] [--keep]` | Rebases if necessary, waits for the tests, merges into `main`, updates the main checkout and cleans. `--keep` does not clean |
+| `./dev clean NAME`, `./dev update` | Removes a merged worktree and its branch; brings the main checkout to the latest `main`. All `./dev` commands: exit 0 done, 1 stopped (the last line says why), 2 wrong use |
 | `gh workflow run tests.yml --ref BRANCH [-f only=all\|quick\|NAME]` | The tests on GitHub, by hand. A push starts them by itself (docs/CI.md) |
 | `gh run watch RUN_ID --exit-status`, `gh run view RUN_ID --log-failed` | Waits for a run; shows what failed |

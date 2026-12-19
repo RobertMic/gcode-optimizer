@@ -24,6 +24,7 @@ CODE_SOURCES = ('keychain', 'env', 'bambu-studio', 'off')
 SLIDERS = ('speed', 'quality', 'strength')
 COLOURS = ('match', 'any')
 MINUTES = {'hotend': 10, 'filament': 2, 'plate': 1}
+SIMULATOR_MINUTES = 30      # limit for one run of the accurate mode
 SLOT = re.compile(r'[A-Z][1-4]|HT-[A-H]|EXT')
 FILAMENT_KEYS = {'id', 'name', 'color', 'hex', 'clear', 'grams', 'spools', 'code', 'note'}
 
@@ -115,7 +116,7 @@ def parse(d):
     """Check a decoded config.toml and fill in defaults."""
     if {'hotends', 'slots'} & set(d) or isinstance(d.get('loaded'), list):
         raise ConfigError('config.toml has the old layout: hot ends, plates and filaments now belong in [inventory], and [loaded] says which are on the printer')
-    _only(d, ('printer', 'defaults', 'loaded', 'inventory', 'swap_minutes'), 'config.toml')
+    _only(d, ('printer', 'defaults', 'loaded', 'inventory', 'swap_minutes', 'simulator'), 'config.toml')
     p = d.get('printer', {})
     if 'access_code' in p:
         raise ConfigError('do not write the access code in config.toml; other programs read this file. See access_code_from')
@@ -147,6 +148,10 @@ def parse(d):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
             raise ConfigError(f'swap_minutes {k} must be a number of minutes')
     out['swap_minutes'] = {**MINUTES, **sm}
+    m = _only(d.get('simulator', {}), ('minutes',), '[simulator]').get('minutes', SIMULATOR_MINUTES)
+    if isinstance(m, bool) or not isinstance(m, (int, float)) or not 0 < m <= 360:
+        raise ConfigError('simulator minutes must be a number above 0, at most 360')
+    out['simulator'] = {'minutes': m}
     return out
 
 

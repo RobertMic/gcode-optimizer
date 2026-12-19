@@ -62,6 +62,10 @@ class Config(unittest.TestCase):
             self.assertIn('speed', self.bad(defaults={'speed': v}))
         self.assertEqual(helpers.cfg(swap_minutes={'hotend': 3})['swap_minutes'], {'hotend': 3, 'filament': 2, 'plate': 1})
         self.assertIn('minutes', self.bad(swap_minutes={'hotend': -3}))
+        self.assertEqual(helpers.cfg()['simulator'], {'minutes': 30})
+        self.assertEqual(helpers.cfg(simulator={'minutes': 5})['simulator'], {'minutes': 5})
+        for v in (0, 361, '5', True):
+            self.assertIn('minutes', self.bad(simulator={'minutes': v}))
 
     def test_rejects_typos(self):
         self.assertIn('lodaed', self.bad(lodaed={}))

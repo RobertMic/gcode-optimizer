@@ -143,7 +143,7 @@ class Files(unittest.TestCase):
         names = {m['name']: m for m in read.values()}
         for path, m in read.items():
             with self.subTest(os.path.basename(path)):
-                self.assertEqual(set(m['effects']), {'moisture', 'stringing', 'layer_bond', 'shrinkage', 'sag'})
+                self.assertEqual(set(m['effects']), {'moisture', 'stringing', 'layer_bond', 'shrinkage', 'sag', 'heat'})
                 for name, e in m['effects'].items():
                     self.assertTrue(e.get('source') if e['state'] == 'on' else e.get('reason'), name)
                     if e['state'].startswith('like '):

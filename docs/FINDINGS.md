@@ -9,7 +9,11 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.
   - Decide if the `accurate` mode (steps 6 to 10) is worth the work.
-
+- Make the optimizer choose speeds from the flow limit of the filament. `settings()` in `scripts/tradeoff.py` uses fixed
+  speeds (300 mm/s for inner walls and infill) and knows only the machine limit. Limit each speed to
+  `filament_max_volumetric_speed` / bead area (layer height and line width), for the slowest filament that prints. Then:
+  report the real speeds, do not slice candidates that differ only above the limit, and calculate the `finish` part of
+  `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.

@@ -1,0 +1,34 @@
+//! G-code verifier and benchmark.
+//!
+//! * Time: a slicer-compatible motion planner (plus junction-deviation and naive variants).
+//! * Floor: the physical lower bound for a file — its plastic volume at the hotend's max flow,
+//!   plus purges, filament swaps and the fixed start/end sequence.
+//! * Limits: flow, speed, acceleration, temperature and layer height against a *reference*
+//!   profile, so a candidate file cannot loosen its own limits.
+//! * Deposition: a raster of where plastic lands — nozzle collisions with already printed
+//!   plastic, re-heating (how soon each spot gets its next layer), and cell-by-cell
+//!   equivalence between two files (same part, same colours on top).
+
+pub mod config;
+pub mod machine;
+pub mod parse;
+pub mod planner;
+pub mod png;
+pub mod raster;
+pub mod report;
+
+pub use config::{EmbeddedConfig, Limits};
+pub use machine::{interpret, Event, InterpOptions, Move, MoveKind, Program, Section};
+pub use planner::{plan, Model, Thermal, Timing};
+pub use raster::{compare, rasterize, BBox, Equivalence, Grid, RasterOptions, RasterStats};
+pub use report::{analyze, hms, AnalyzeOptions, Analysis, Report};
+
+/// Limits from a reference file: a `.json` Limits file, or the config block of a G-code file.
+pub fn load_limits(path: &std::path::Path) -> std::io::Result<Limits> {
+    let text = std::fs::read_to_string(path)?;
+    if path.extension().map(|e| e == "json").unwrap_or(false) {
+        serde_json::from_str(&text).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    } else {
+        Ok(Limits::from_config(&EmbeddedConfig::parse(&text)))
+    }
+}

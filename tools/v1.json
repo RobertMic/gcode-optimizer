@@ -1,0 +1,10 @@
+{
+ "baseline": {},
+ "flush_into_infill": {"flush_into_infill":"1"},
+ "flush_x0.7": {"flush_multiplier":["0.7"]},
+ "infill_15": {"sparse_infill_density":"15%"},
+ "shells_top4_bot3": {"top_shell_layers":"4","bottom_shell_layers":"3"},
+ "layer_0.14": {"layer_height":"0.14"},
+ "volumetric_3": {"filament_max_volumetric_speed":"3"},
+ "solid_speed_250_noflowcap": {"internal_solid_infill_speed":"250","filament_max_volumetric_speed":"6"}
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Develop gcode-optimizer"
+  short_description: "Change, test and document the print optimizer itself"

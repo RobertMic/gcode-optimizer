@@ -1,0 +1,15 @@
+# Local models in progress
+/projects/
+
+# Made here; can hold private models and names
+/prints/
+/runs/
+
+# Build products
+/verifier/target/
+__pycache__/
+
+# Stray output and local settings
+/result.json
+.DS_Store
+.claude/settings.local.json

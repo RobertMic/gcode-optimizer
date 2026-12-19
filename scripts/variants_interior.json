@@ -1,0 +1,10 @@
+{
+ "tower_off": {"enable_prime_tower": "0"},
+ "t5b4_grid15": {"enable_prime_tower": "0", "top_shell_layers": "5", "top_shell_thickness": "0", "bottom_shell_layers": "4", "bottom_shell_thickness": "0", "sparse_infill_density": "15%"},
+ "t5b4_light10": {"enable_prime_tower": "0", "top_shell_layers": "5", "top_shell_thickness": "0", "bottom_shell_layers": "4", "bottom_shell_thickness": "0", "sparse_infill_density": "10%", "sparse_infill_pattern": "lightning"},
+ "t5b3_light10_w2": {"enable_prime_tower": "0", "top_shell_layers": "5", "top_shell_thickness": "0", "bottom_shell_layers": "3", "bottom_shell_thickness": "0", "sparse_infill_density": "10%", "sparse_infill_pattern": "lightning", "wall_loops": "2"},
+ "t4b3_light10_w2": {"enable_prime_tower": "0", "top_shell_layers": "4", "top_shell_thickness": "0", "bottom_shell_layers": "3", "bottom_shell_thickness": "0", "sparse_infill_density": "10%", "sparse_infill_pattern": "lightning", "wall_loops": "2"},
+ "t4b3_light5_w2": {"enable_prime_tower": "0", "top_shell_layers": "4", "top_shell_thickness": "0", "bottom_shell_layers": "3", "bottom_shell_thickness": "0", "sparse_infill_density": "5%", "sparse_infill_pattern": "lightning", "wall_loops": "2"},
+ "t3b2_light5_w1_EXTREME": {"enable_prime_tower": "0", "top_shell_layers": "3", "top_shell_thickness": "0", "bottom_shell_layers": "2", "bottom_shell_thickness": "0", "sparse_infill_density": "5%", "sparse_infill_pattern": "lightning", "wall_loops": "1"},
+ "t5b3_light10_w2_combine": {"enable_prime_tower": "0", "top_shell_layers": "5", "top_shell_thickness": "0", "bottom_shell_layers": "3", "bottom_shell_thickness": "0", "sparse_infill_density": "10%", "sparse_infill_pattern": "lightning", "wall_loops": "2", "infill_combination": "1"}
+}

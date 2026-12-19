@@ -1,0 +1,156 @@
+---
+name: optimize-3d-print
+description: Turn a 3D model (3MF or STL) into a checked, fast, ready-to-print Bambu Studio file for the user's Bambu Lab X1 Carbon, using what is loaded in the printer, and suggest swapping the hot end, filament or plate when something else they own would print it better. Use when asked to print, slice, speed up, strengthen or prepare a model, or after generating one to be printed. Not for other printers, and not for designing a model.
+---
+
+# Optimize a 3D print
+
+One command slices the model with many settings, checks and times each, and writes a file the user opens in
+Bambu Studio. The user reviews it and presses Print. You never do.
+
+Run everything from the project's root folder (the one that holds `config.toml`). The commands start Bambu
+Studio's command line and talk to the printer on the local network, so in a sandbox they need permission to
+run outside it.
+
+Every command, option and report field: `docs/CLI.md`, or `--help`. If the report's `setup` is not null, the printer cannot
+be read until the user does something (its access code is missing or refused, or it was not found and no address is saved):
+show the user that text. They run the command themselves; never take the code.
+
+## 1. Find out what matters
+
+There are three sliders, 0 to 100. Only the balance between them counts: 100/100/100 equals 50/50/50.
+Turn what the user said into one of these. Ask only if you cannot tell.
+
+| The user wants | Use |
+|---|---|
+| Nothing in particular | no option (defaults in `config.toml`) |
+| Looks good, does not take forever, strength does not matter (cards, signs, decoration) | `--want quality,speed` |
+| A part that holds load | `--want strength`, or `--want strength,speed` |
+| A quick test fit or draft | `--want speed` |
+| The best it can look, time does not matter | `--quality 100 --speed 10 --strength 20` |
+| Something in between | `--speed N --quality N --strength N` |
+
+If the part must be a certain plastic (bends: TPU; heat or outdoors: ABS), add `--material TPU`. Only do this when
+the user said so or the use demands it, and tell them.
+
+`--want strength` selects a solid body with at least six walls and 100% infill. Combining strength
+with speed or quality selects at least four walls and 40% infill. Check `body`, `walls`, `infill` and
+`brim_type` for the actual choices. Use `--body standard` for the unrestricted search or `--keep`
+for project settings the user wants preserved.
+
+Default `--supports auto` scans for overhangs and can add plate-only support. Use `--supports project`
+to preserve project settings, `off` to disable support, or `plate` for normal automatic supports from
+the bed. Consider `everywhere` only where supports starting on the model can be removed.
+
+### Colours
+
+Colours are matched unless the user says otherwise, and are not traded for speed or strength.
+
+| The user says | Add |
+|---|---|
+| Nothing about colour, and the model has colours | nothing |
+| "A white box" | `--colours white` (STL: `box.stl:white`) |
+| "Red lid, black base" | `--colours` with one per colour of the model, in the model's order |
+| "Colour doesn't matter", "I just need it strong" | `--colours any` |
+
+Someone who asks only for strength may still want a colour: use `any` only when they say colour does not matter, or
+ask. If the model has no colour and it is plainly something they will look at, ask which colour.
+
+## 2. If you are making the model
+
+- 3MF or STL, millimetres, watertight, at most 250 mm on each side.
+- One object per colour, touching but not overlapping. In a 3MF give each `<object>` a `pid`/`pindex` into
+  `<basematerials>` with a `displaycolor`; colours on single triangles are ignored. With STLs pass
+  `base.stl:white text.stl:#000000`.
+- Run `python3 scripts/printer.py` first and design with the colours that are loaded.
+  `python3 scripts/config.py` lists everything else the user owns.
+- Keep details at least as wide as the hot end that should print them (0.4 mm for the 0.4).
+- Put colours in as few layers as possible. Every layer with several colours costs over a minute per change.
+- Do not add slicer settings.
+
+## 3. Run it
+
+```bash
+python3 scripts/autoprint.py projects/MODEL.3mf --want quality,speed --open
+```
+
+It takes one to three minutes and always prepares the print for what is on the printer now. Then it looks at the
+rest of the inventory. `--open` shows the result in Bambu Studio, unless there is a question to answer first.
+Other options: `--filament "NAME"` (ignore what is loaded), `--filaments project` (keep the project's own),
+`--keep wall_loops,layer_height` (leave these project settings alone), `--plate N`, `--out DIR`.
+
+## 4. If there is a `question`, ask it
+
+The last line of output is JSON. When `question` is not null, other parts from the user's inventory would print
+this better. **The user decides. Never pick an answer for them, and never swap silently.** Ask, with:
+
+- each entry of `swaps`: `part`, `from`, `to`, `why` and `minutes`. They may accept some and decline others.
+- `as_loaded` against `with_swaps`: time, quality, strength, colours.
+- `as_loaded_problem` and `still_to_know`, if there are any.
+
+| Answer | Do |
+|---|---|
+| Yes | Run `if_yes`. |
+| Only some | Run `if_yes` with only the accepted `use` values in `--use`. |
+| No | Nothing to prepare. Open it with `open -a BambuStudio PRINT_FILE` and go on to step 5. |
+| No, and `required` is true | What is loaded cannot print this at all. Say why (`as_loaded_problem`) and stop. |
+| "Not that one, what else?" | Run step 3 again with `--decline` and the part: `hotend`, `plate`, `filament`, a slot (`A4`), a filament id or a size (`0.2`). Several with commas. |
+
+If `wrong_colours` is not empty, say which part comes out in which colour before anything else. `owned` null means they
+have no spool that passes for it: say so, name what they would get instead, and ask whether that will do or whether they
+want another colour (`--colours`). Declining a swap still leaves them a file, but never call it fine or open it without
+saying the colour is wrong.
+
+A decline holds for this print. Do not argue or ask again. If the user says up front to use what is loaded, run
+step 3 with `--decline all`.
+
+After a yes, give them `before_printing` as a checklist. Once they say the parts are on the printer, and not
+before, run `after_swapping`. It records them in `config.toml`, so the next print starts from there.
+
+`other_hotends` lists what the rest would give. Mention one if it suits what the user said they want.
+
+## 5. Report back
+
+`report.md` beside the print file says the same as the JSON in prose. On failure the JSON is `{"error": ...}` with
+exit code 1. Tell the user:
+
+1. `with_heating` (Bambu Studio shows about the same, within a couple of minutes), against `stock`, and `stock_means`.
+2. `before_printing`: what to change on the printer first, if anything.
+3. `hotend`, `plate_type`, and `filaments`: which slot prints which colour. Repeat every `wrong_colours` entry.
+4. **Every entry in `warnings`**, in plain words. Missing colours and an unread printer are the usual ones.
+5. One or two `alternatives`, if a small change in time buys much better quality or strength.
+
+`quality_score` and `strength_score` are estimates for comparing settings of one model. Never present them as
+measured strength, and never promise that a part will hold a load. Distinguish the support recommendation
+from the actual setting and sliced paths. Check `support.regions` for nearby `support_z_mm` on each
+critical overhang. A null value means unconfirmed and an absent field means unchecked. Use `detail_regions`
+to explain where outlines, height or colours changed. Have the user review coverage, fit and adhesion
+in Preview. Nearby paths alone cannot establish complete coverage.
+
+## Never
+
+- Press Print, or send anything to the printer. `printer.py` only reads, and it must stay that way.
+- Ask for, print or store the printer's access code. If the code is missing or refused, show the user the setup
+  steps at the top of `scripts/printer.py` and let them do it.
+- Edit a G-code file by hand or skip a failed check. If no setting passes, say so.
+- Change the inventory in `config.toml` without being asked. Record what is loaded only when the user says it is.
+
+## If something goes wrong
+
+| Message | Do |
+|---|---|
+| `No route to host` on macOS | Check System Settings > Privacy & Security > Local Network for the app running the script (e.g. ChatGPT or Terminal). Retry `python3 scripts/printer.py`. |
+| `could not read the printer` | It used `[loaded]` in `config.toml`. Say so and ask the user to check the slots. |
+| `config.toml says ... but the printer reports ...` | The printer won. If a spool was changed, offer `python3 scripts/printer.py --save`. |
+| `too coarse for this model` | The fitted hot end cannot draw the details. The file is sound but will look poor. Say so clearly. |
+| `sparse_infill_pattern` at 100% | Check the input and locked settings. Use `alignedrectilinear` for solid infill. |
+| `has no settings for` | Bambu does not support this filament on this hot end; careful settings were made up. It may clog. Say so. |
+| `do not know which filaments are loaded` | Printer off or not set up. Offer `--filaments project` or `--filament "NAME"`. |
+| `holds sliced G-code but no model` | They gave a finished print file. Ask for the project or the model. |
+| `most of the model's detail is lost` | Details are thinner than the hot end can show. A smaller hot end, or make them bigger. |
+
+Keep local working models in `projects/` (create it if needed) and generated files in `prints/`.
+Git ignores `projects/` and automated tests, CI and verification skip it. Move a model to `tests/samples/`
+only when an interesting result warrants regression or verification coverage.
+
+After changing any script, run `python3 tests/run.py`.

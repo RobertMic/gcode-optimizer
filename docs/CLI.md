@@ -1,0 +1,144 @@
+# Every command
+
+Run from the project folder. Scripts need Python 3.11+ and no packages; each answers `--help`. Keep this page in step with them.
+
+## autoprint.py: model to ready-to-print file
+
+`python3 scripts/autoprint.py MODEL [MODEL ...] [options]`, one to three minutes. Progress goes to the screen; the last line of output is the report as JSON.
+MODEL is a .3mf, or .stl files. A colour after an STL says what to print it in: `box.stl:white`, or
+`base.stl:#FFFFFF text.stl:#000000` for two parts of one print.
+
+Use `projects/MODEL.3mf` for local work. Git ignores `projects/` and automated test, CI and verification
+sample discovery skips it. Move a model into `tests/samples/` to preserve an interesting regression case.
+The default output stays in `prints/<model>/`.
+
+| Option | Meaning |
+|---|---|
+| `--speed N --quality N --strength N` | Sliders, 0 to 100; only the balance counts |
+| `--want quality,speed` | The one or two that matter most |
+| `--body auto` / `standard` / `functional` / `solid` | Set wall, infill, outer speed and brim rules. Auto uses the priorities below |
+| `--supports auto` / `project` / `off` / `plate` / `everywhere` | Detect overhangs and choose how to handle support. Default is auto |
+| `--use hotend=0.4,A4=ID,plate="NAME"` | Prepare as if swapped (the user agreed) |
+| `--colours match` / `any` / `white,black` | Whether colours matter, or which: see below. Also spelled `--colors` |
+| `--decline all` | Suggest no swap; or `hotend`, `plate`, `filament`, a slot, a filament id, a size |
+| `--material TPU` | It must be this kind of plastic |
+| `--filaments printer` / `project` | What is loaded (default), or the project's own |
+| `--filament "NAME"` | One preset for everything |
+| `--keep wall_loops,layer_height` | Leave these project settings alone |
+| `--plate N` `--out DIR` | Plate (1); output folder (`prints/<model>`) |
+| `--tries N` `--time-limit SEC` | Search effort (45 settings, 90 s) |
+| `--open` | Open the result in Bambu Studio, unless there is a question |
+
+Exit 0: done. Exit 1: the last line is `{"error": ..., "warnings": [...]}`. Exit 2: wrong options.
+
+### Body and support settings
+
+Auto chooses `solid` when strength is positive and at least twice the larger of the other two sliders.
+Otherwise, strength in first place or tied for first selects `functional`, except a three-way tie.
+All other cases use `standard`. The [workflow](WORKFLOW.md#body-presets-and-supports) lists the preset values.
+`--keep` takes precedence over these process settings. Machine and filament limits still apply.
+
+Support mode `auto` keeps enabled or manual support settings. Otherwise, if the scan finds an overhang
+with a clear path to the bed, it uses `plate`. Mode `project` only reports what it found. Mode `off`
+disables support. Both `plate` and `everywhere` request normal automatic support at 40° with small
+overhang removal off. Only `everywhere` allows this support to start on the model.
+
+On a slice failure, `autoprint.py`, `make_print.py` and `sweep.py` include relevant parameter errors
+from Bambu's log when available. If `sparse_infill_pattern` is incompatible with 100% density,
+use `alignedrectilinear` or lower the density. Check the input project and any `--keep` options
+if even the initial stock slice fails.
+
+### Colours
+
+| Value | What happens |
+|---|---|
+| `match` (default) | The model's colours matter. A spool in a wrong colour is never suggested; if what is loaded has no right one, the file is still made, flagged in `wrong_colours`, and `--open` does not open it |
+| `any` | They do not matter. Spools are chosen by speed, quality and strength; parts drawn in different colours still get different ones if possible |
+| `white` or `white,black,any` | These colours, one for each colour of the model in the order of its filaments. Words or codes (`F7F7F5`) |
+
+Without the option, `colours` under `[defaults]` in `config.toml` decides between `match` and `any`; a colour written after an STL
+counts either way. Words: white, black, grey, silver, red, burgundy, orange, yellow, gold, green, olive, blue, navy, purple, pink,
+brown, bronze, beige, clear (and gray, transparent, natural, cream, dark blue, violet, maroon). A spool passes for a colour when
+it looks close enough to it; clear passes only for clear. An STL without a colour, or a plain 3MF without one, asks for none.
+
+### Report fields
+
+| Field | Meaning |
+|---|---|
+| `print_file`, `project_file` | The file to print; the editable project |
+| `question` | null, or swaps to put to the user: `ask`, `required` (cannot print without), `swaps` (`part`, `from`, `to`, `use`, `minutes`, `why`), `minutes`, `as_loaded`, `as_loaded_problem`, `with_swaps`, `still_to_know`, and what to do: `if_yes`, `if_only_some`, `if_no`, `after_swapping` |
+| `setup` | null, or the steps for the user when the access code is missing or refused |
+| `before_printing`, `warnings` | Tell the user all of these |
+| `estimated`, `estimated_seconds` | Time without heating |
+| `with_heating`, `with_heating_seconds` | Time with heating; closest to what Bambu Studio shows |
+| `stock`, `stock_means`, `saved_percent` | The time to compare with, what it stands for, and the saving |
+| `colour_matching`, `wrong_colours` | `match` or `any`; the parts that come out wrong: `filament`, `wanted`, `slot`, `printed_in`, `owned` (a spool that would do it, or null) |
+| `quality_score`, `strength_score`, `colour_score` | 0 to 100, to compare settings of one model only |
+| `detail_kept`, `detail_compared_with` | Detail left in the worst areas, 0 to 1, and against which slice. It can miss lost strokes: use `look.py` |
+| `detail_regions` | Up to five 5 mm squares with the most changed edge samples. Each gives bed `bounds_mm`, a `description` and counts for `missing`, `extra`, `height` and `colour` |
+| `body`, `brim_type`, `brim_width` | Resolved preset and brim settings. Width is in mm and only applies when a brim is printed |
+| `support` | Requested `mode`, scan `recommendation` (none, plate, everywhere or unknown), `reason` if unavailable, project `enabled`, `type`, `plate_only`, sliced `volume_mm3` and `regions` |
+| `hotend`, `plate_type`, `layer_height`, `walls`, `infill`, `sliders`, `settings_changed` | What was chosen |
+| `printer`, `filament_source`, `filaments`, `filament_changes` | The printer, where the filament list came from, slots, the spool's colour, `model_colour` and `wanted`, and the number of changes |
+| `reordered`, `reorder_note` | Whether `gopt`'s order is used, and why not |
+| `alternatives`, `other_hotends`, `tried`, `rejected`, `seconds_taken` | Other results, and the search itself |
+
+Region bounds are `[min_x, min_y, max_x, max_y]` in bed millimetres. Each support region includes
+`path` (plate or model), projected `area_mm2` and lowest `underside_z_mm`. For the largest eight,
+`support_z_mm` is the highest detected support extrusion within 1 mm below that underside in the
+bounding box, or null if unconfirmed. Smaller regions omit this field. Check coverage in Preview.
+
+Rebuild the Rust tools with `cargo build --release` in `verifier/` after updating. With `--ref`,
+`gbench` puts the separate model comparison under `compare.equivalence.model`. Its bounds use
+G-code coordinates. The print report applies the nozzle offset. Verification still uses all paths.
+
+## “No route to host” on macOS
+
+Check **System Settings > Privacy & Security > Local Network** for the app running the command
+(for example, ChatGPT or Terminal). Bambu Studio has its own permission. Run `python3 scripts/printer.py --json`
+again and check that `source` says `printer`. A value of `config.toml` means the slots came from saved settings.
+If access is already enabled, check the printer's network connection, and whether its saved address is still right (below).
+
+## The printer's access code (macOS keychain)
+
+Stored as service `gcode-optimizer`, account `printer-access-code`. Is it set? This does not show the code (exit 0 = set, 44 = missing):
+
+```bash
+security find-generic-password -s gcode-optimizer -a printer-access-code >/dev/null 2>&1; echo $?
+```
+
+If it is missing or the printer refuses it, ask the user to run this in their own Terminal. It asks for the code, which is on the printer's
+screen under Settings > WLAN. `-U` replaces an old code.
+
+```bash
+security add-generic-password -U -s gcode-optimizer -a printer-access-code -w
+```
+
+LLMs: never ask for the code in chat, type it, print it or write it to a file. Without it the tool still works, from `[loaded]` in `config.toml`.
+
+## The printer's address (macOS keychain)
+
+Stored as service `gcode-optimizer`, account `printer-address`, so it is in no file. `scripts/printer.py` saves it by itself
+when it finds the printer. If the printer is not found and nothing is saved, running `scripts/printer.py` in a terminal asks
+for it, and the report's `setup` gives the user this command. It also replaces an address that has changed:
+
+```bash
+security add-generic-password -U -s gcode-optimizer -a printer-address -w
+```
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `scripts/printer.py [--json] [--save]` | What is loaded; `--save` writes it to `[loaded]`. Only reads the printer |
+| `scripts/config.py` | Shows `[loaded]` and the inventory with its ids |
+| `scripts/config.py loaded hotend=0.4 A4=pla-jade-white` | Records a swap the user made |
+| `scripts/look.py LEFT [RIGHT] [--out DIR] [--crop X,Y,W,H] [--spots N] [--plate N]` | Draws one print or compares two; says how much detail is missing |
+| `scripts/make_print.py PROJECT.3mf OUT.gcode.3mf [--plate N] [--gopt "ARGS"] [--tip MM] [--strict]` | Slice, reorder, check, package with the project's own settings |
+| `scripts/represet.py PROJECT.3mf MACHINE PROCESS FILAMENT` | Prints the overrides that move a project to other presets |
+| `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |
+| `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
+| `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |
+| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks. Exit 0 fine, 1 a limit is broken, 2 wrong use |
+| `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--dry]` | Reorders. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
+| `python3 tests/run.py [--quick]` or `[NAME]` | All tests, without the sample prints, or only matching samples |

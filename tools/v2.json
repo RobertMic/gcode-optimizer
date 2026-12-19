@@ -1,0 +1,6 @@
+{
+ "baseline": {},
+ "combo_conservative": {"sparse_infill_density":"15%","flush_multiplier":["0.8"],"filament_max_volumetric_speed":"2.5"},
+ "combo_moderate": {"sparse_infill_density":"15%","flush_multiplier":["0.8"],"filament_max_volumetric_speed":"3","top_shell_layers":"5","bottom_shell_layers":"4"},
+ "travel_accel_20k_speed_700": {"travel_acceleration":"20000","travel_speed":"700","machine_max_speed_x":"700","machine_max_speed_y":"700"}
+}

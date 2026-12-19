@@ -1,0 +1,302 @@
+import errno, json, os, re, shutil, socket, ssl, subprocess, tempfile, threading, unittest
+from unittest.mock import patch
+import helpers
+from helpers import STATUS, FakePrinter
+import config, printer
+
+
+class Talking(unittest.TestCase):
+    def test_packets_survive_a_round_trip_at_every_length_step(self):
+        for n in (0, 1, 127, 128, 16383, 16384, 100000):
+            b = printer.packet(0x30, b'x' * n); pos = [0]
+
+            def recv(k):
+                d = b[pos[0]:pos[0] + k]; pos[0] += k; return d
+            self.assertEqual(printer.read_packet(recv), (0x30, b'x' * n))
+
+    def test_reads_the_status(self):
+        p = FakePrinter()
+        self.assertEqual(printer.fetch_status(p.sock, 'X', '12345678', 5), STATUS)
+
+    def test_skips_other_messages_and_junk(self):
+        p = FakePrinter(replies=({'wifi_signal': '-50dBm'}, b'not json', {'ams': {'version': 3}}, STATUS))
+        self.assertEqual(printer.fetch_status(p.sock, 'X', '12345678', 5), STATUS)
+
+    def test_the_only_message_ever_published_asks_for_the_status(self):
+        p = FakePrinter()
+        printer.fetch_status(p.sock, 'X', '12345678', 5); p.sock.close(); p.thread.join(2)
+        pub = [b for k, b in p.sent if k >> 4 == 3]
+        self.assertEqual(len(pub), 1)
+        n = int.from_bytes(pub[0][:2], 'big')
+        self.assertEqual(json.loads(pub[0][2 + n:]), {'pushing': {'sequence_id': '0', 'command': 'pushall'}})
+
+    def test_the_file_holds_no_other_command(self):
+        src = open(printer.__file__).read()
+        self.assertEqual(re.findall(r"'command': '(\w+)'", src), ['pushall'])
+        self.assertEqual(src.count('/request'), 1)
+
+    def test_wrong_code(self):
+        with self.assertRaisesRegex(printer.PrinterError, 'refused the access code'):
+            printer.fetch_status(FakePrinter().sock, 'X', 'wrong', 5)
+
+    def test_silence_times_out(self):
+        with self.assertRaisesRegex(printer.PrinterError, 'in time'):
+            printer.fetch_status(FakePrinter(silent=True).sock, 'X', '12345678', 0.5)
+
+    def test_hang_up(self):
+        a, b = socket.socketpair(); b.close()
+        with self.assertRaises((printer.PrinterError, OSError)):
+            printer.fetch_status(a, 'X', 'c', 1)
+
+
+class Understanding(unittest.TestCase):
+    def test_slots(self):
+        s = printer.slots(STATUS)
+        self.assertEqual([x['slot'] for x in s], ['A1', 'A2', 'A4'], 'empty slots and an unknown external spool are left out')
+        self.assertEqual((s[0]['colour'], s[0]['clear'], s[0]['remain'], s[0]['weight']), ('#C12E1F', False, 40, 1000))
+        self.assertEqual((s[2]['clear'], s[2]['name'], s[2]['remain']), (True, 'PLA', -1))
+
+    def test_second_ams_and_external_spool(self):
+        t = {'tray_type': 'PETG', 'tray_color': '112233FF', 'tray_info_idx': 'GFG99'}
+        s = printer.slots({'ams': {'ams': [{'id': '1', 'tray': [dict(t, id='2')]}]}, 'vt_tray': t})
+        self.assertEqual([x['slot'] for x in s], ['B3', 'EXT'])
+
+    def test_strange_values_do_not_crash(self):
+        self.assertEqual(printer.slots({}), [])
+        self.assertEqual(printer.slots({'ams': None}), [])
+        s = printer.slots({'ams': {'ams': [{'id': '0', 'tray': [{'id': '0', 'tray_type': 'PLA', 'tray_color': '', 'remain': None, 'tray_weight': 'x'}]}]}})
+        self.assertEqual((s[0]['colour'], s[0]['remain'], s[0]['weight']), ('#FFFFFF', -1, 0))
+
+    def test_hot_end(self):
+        self.assertEqual(printer.reading(STATUS)['hotend'], 0.4)
+        self.assertIsNone(printer.reading({'nozzle_diameter': 'N/A'})['hotend'])
+
+
+@unittest.skipUnless(helpers.PROFILES, 'needs Bambu Studio')
+class WhatIsLoaded(unittest.TestCase):
+    """The printer's own report, with [loaded] in config.toml filling the gaps."""
+
+    def setUp(self):
+        self.cfg = helpers.shop(printer={'access_code_from': 'keychain'}, load={'hotend': 0.4})
+
+    def read(self, cfg=None, **status):
+        return printer.loaded(cfg or self.cfg, lambda c: printer.reading({**STATUS, **status}))
+
+    def trays(self, *t):
+        return {'ams': [{'id': '0', 'tray': [dict(x, id=str(i)) for i, x in enumerate(t)]}]}
+
+    def test_live_reading_matched_to_the_inventory(self):
+        r = self.read()
+        self.assertEqual(r['source'], 'printer')
+        self.assertEqual({s['slot']: s.get('id') for s in r['slots']}, {'A1': 'red', 'A2': 'black', 'A3': 'olive', 'A4': 'clear'})
+        self.assertEqual(r['slots'][0]['remain'], 40, 'only the printer knows how much is left')
+        self.assertIn('does not know what is in A3', ' '.join(r['warnings']))
+
+    def test_the_printer_wins_over_an_outdated_config(self):
+        t = {'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': 'F4EE2AFF'}
+        r = self.read(ams=self.trays(t))
+        self.assertEqual(r['slots'][0]['id'], 'yellow')
+        self.assertIn('config.toml says A1 holds Bambu PLA Basic #C12E1F, but the printer reports', ' '.join(r['warnings']))
+
+    def test_the_config_says_which_generic_filament_it_is(self):
+        t = {'tray_type': 'PLA', 'tray_sub_brands': '', 'tray_info_idx': 'GFL99', 'tray_color': 'FFFFFFFF'}
+        c = helpers.shop(printer={'access_code_from': 'keychain'}, load={'hotend': 0.4, 'A1': 'fast-white'})
+        self.assertEqual(self.read(c, ams=self.trays(t))['slots'][0]['preset'], 'PolySonic PLA')
+
+    def test_a_spool_that_is_not_in_the_inventory_is_still_used(self):
+        t = {'tray_type': 'PETG', 'tray_sub_brands': 'PETG HF', 'tray_info_idx': 'GFG02', 'tray_color': '00FF00FF'}
+        s = self.read(ams=self.trays(t))['slots'][0]
+        self.assertEqual((s['type'], s.get('id')), ('PETG', None))
+
+    def test_different_hot_ends_are_pointed_out(self):
+        r = self.read(helpers.shop(printer={'access_code_from': 'keychain'}))
+        self.assertEqual(r['hotend'], 0.6)
+        self.assertIn('printer is set to 0.4 mm', ' '.join(r['warnings']))
+        self.assertEqual(self.read(helpers.cfg(printer={'access_code_from': 'keychain'}))['hotend'], 0.4, 'nothing in the config: believe the printer')
+
+    def test_without_the_printer_the_config_is_used_and_says_so(self):
+        def off(c):
+            raise printer.PrinterError('it is off')
+        r = printer.loaded(self.cfg, off)
+        self.assertEqual((r['source'], [s['id'] for s in r['slots']]), ('config.toml', ['red', 'black', 'olive', 'clear']))
+        self.assertIn('it is off', r['warnings'][0])
+
+    def test_local_network_hint_only_for_unreachable_host_on_macos(self):
+        for platform, code, hint in [('darwin', errno.EHOSTUNREACH, True),
+                                     ('darwin', errno.ECONNREFUSED, False),
+                                     ('linux', errno.EHOSTUNREACH, False)]:
+            with (self.subTest(platform=platform, code=code),
+                  patch.object(printer.sys, 'platform', platform),
+                  patch.object(printer.ssl, 'SSLContext'),
+                  patch.object(printer.time, 'sleep'),
+                  patch.object(printer, 'addresses', return_value=['127.0.0.1']),
+                  patch.object(socket, 'create_connection', side_effect=OSError(code, os.strerror(code))) as dial):
+                r = printer.loaded(self.cfg)
+                self.assertEqual(dial.call_count, 4)
+                self.assertEqual(r['source'], 'config.toml')
+                self.assertIsNone(r['setup'])
+                self.assertIn(os.strerror(code), r['warnings'][0])
+                self.assertEqual('Privacy & Security > Local Network' in r['warnings'][0], hint)
+
+    def test_a_missing_or_refused_code_tells_the_user_what_to_do(self):
+        for source in ('keychain', 'env', 'bambu-studio'):
+            def no_code(c):
+                return printer.access_code(source, 'S', conf='/nowhere')
+            old, printer.subprocess = printer.subprocess, type('S', (), {'run': staticmethod(lambda *a, **k: type('R', (), {'stdout': ''})())})
+            try:
+                c = helpers.shop(printer={'access_code_from': source})
+                r = printer.loaded(c, no_code)
+            finally:
+                printer.subprocess = old
+            self.assertIn(printer.SAVE_CODE, r['setup']); self.assertIn('themselves', r['setup'])
+            self.assertEqual('access_code_from = "keychain"' in r['setup'], source != 'keychain')
+            self.assertIn('access code', r['warnings'][0])
+            self.assertEqual(len(r['slots']), 4, 'and it goes on with [loaded]')
+
+    def test_other_trouble_needs_no_setup(self):
+        def off(c):
+            raise printer.PrinterError('it is off')
+        self.assertIsNone(printer.loaded(self.cfg, off)['setup'])
+        self.assertIsNone(self.read()['setup'])
+
+    def test_off_never_contacts_the_printer(self):
+        def boom(c):
+            raise AssertionError('contacted')
+        r = printer.loaded(helpers.shop(), boom)
+        self.assertEqual((r['warnings'], len(r['slots'])), ([], 4))
+        with self.assertRaisesRegex(printer.PrinterError, 'turned off'):
+            printer.live(helpers.shop())
+
+    def test_nothing_known(self):
+        self.assertEqual(printer.loaded(helpers.cfg())['slots'], [])
+
+
+class Address(unittest.TestCase):
+    """The printer's address lives in the keychain. A stand-in is used here: tests never touch the real one."""
+
+    def setUp(self):
+        self.saved, self.calls = {}, []
+
+        def run(args, **k):
+            self.calls.append(args[:2])
+            out = ''
+            if args[:2] == ['security', 'find-generic-password']:
+                out = self.saved.get(args[args.index('-a') + 1], '')
+            if args[:2] == ['security', 'add-generic-password']:
+                self.saved[args[args.index('-a') + 1]] = args[-1]
+            return type('R', (), {'stdout': out})()
+        stand_in = patch.object(printer, 'subprocess', type('S', (), {'run': staticmethod(run)}))
+        stand_in.start(); self.addCleanup(stand_in.stop)
+
+    def test_a_saved_address_is_tried(self):
+        self.saved['printer-address'] = '192.168.1.50'
+        self.assertEqual(next(printer.addresses(listen=0)), '192.168.1.50')
+
+    def test_found_and_proved_is_saved(self):
+        sock = type('K', (), {'__enter__': lambda s: s, '__exit__': lambda *a: None})()
+        with (patch.object(printer, 'addresses', return_value=['192.168.1.50']),
+              patch.object(printer, 'connect', return_value=(sock, 'S')),
+              patch.object(printer, 'access_code', return_value='x'),
+              patch.object(printer, 'fetch_status', return_value=STATUS)):
+            printer.live({'access_code_from': 'keychain'})
+        self.assertEqual(self.saved, {'printer-address': '192.168.1.50'})
+
+    def test_saved_only_when_it_changes(self):
+        printer.remember('192.168.1.50'); printer.remember('192.168.1.50')
+        self.assertEqual(self.calls.count(['security', 'add-generic-password']), 1)
+
+    def test_nothing_found_and_nothing_saved_asks_the_user(self):
+        with patch.object(printer, 'addresses', return_value=[]):
+            r = printer.loaded({'access_code_from': 'keychain', 'loaded': {'hotend': 0.4, 'plate': None, 'slots': {}}, 'filaments': {}})
+        self.assertIn(printer.SAVE_ADDRESS, r['setup'])
+        self.assertIn('no address is saved', r['warnings'][0])
+
+    def test_typed_in_the_terminal(self):
+        self.assertTrue(printer.ask_address(lambda q: ' 192.168.1.50 '))
+        self.assertEqual(self.saved, {'printer-address': '192.168.1.50'})
+        self.saved.clear()
+        for bad in ('', 'printer', '8.8.8.8'):
+            with patch('builtins.print'):
+                self.assertFalse(printer.ask_address(lambda q: bad))
+        self.assertEqual(self.saved, {})
+
+    def test_the_address_may_not_be_in_config_toml(self):
+        with self.assertRaisesRegex(config.ConfigError, 'keychain'):
+            config.parse({'printer': {'address': '192.168.1.50'}})
+
+
+class AccessCode(unittest.TestCase):
+    def test_env(self):
+        os.environ['BAMBU_ACCESS_CODE'] = 'abc'
+        try:
+            self.assertEqual(printer.access_code('env', 'S'), 'abc')
+        finally:
+            del os.environ['BAMBU_ACCESS_CODE']
+        with self.assertRaises(printer.PrinterError):
+            printer.access_code('env', 'S')
+
+    def test_bambu_studio_file_by_serial_only(self):
+        with tempfile.NamedTemporaryFile('w', suffix='.conf', delete=False) as f:
+            f.write(json.dumps({'user_access_code': {'SERIAL1': 'one'}, 'access_code': {'SERIAL2': 'two'}}) + '\n# MD5 checksum')
+        try:
+            self.assertEqual(printer.access_code('bambu-studio', 'SERIAL1', f.name), 'one')
+            self.assertEqual(printer.access_code('bambu-studio', 'SERIAL2', f.name), 'two')
+            with self.assertRaises(printer.PrinterError):
+                printer.access_code('bambu-studio', 'OTHER', f.name)
+        finally:
+            os.remove(f.name)
+
+    def test_errors_never_show_a_code(self):
+        p = FakePrinter()
+        try:
+            printer.fetch_status(p.sock, 'X', 'topsecret', 5)
+        except printer.PrinterError as e:
+            self.assertNotIn('topsecret', str(e))
+
+
+class Impostor(unittest.TestCase):
+    """The access code must only ever reach a device with a certificate from Bambu Lab."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(); d = cls.dir
+        run = lambda *a: subprocess.run(('openssl',) + a, cwd=d, check=True, capture_output=True)
+        for ca in ('real', 'fake'):
+            run('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', f'{ca}.key', '-out', f'{ca}.pem', '-days', '2', '-subj', f'/CN={ca} CA')
+            run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', f'{ca}-dev.key', '-out', f'{ca}.csr', '-subj', '/CN=00M00A000000000')
+            run('x509', '-req', '-in', f'{ca}.csr', '-CA', f'{ca}.pem', '-CAkey', f'{ca}.key', '-CAcreateserial', '-out', f'{ca}-dev.pem', '-days', '2')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def serve(self, who):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(f'{self.dir}/{who}-dev.pem', f'{self.dir}/{who}-dev.key')
+        srv = socket.create_server(('127.0.0.1', 0)); got = []
+
+        def go():
+            c, _ = srv.accept()
+            try:
+                with ctx.wrap_socket(c, server_side=True) as s:
+                    s.settimeout(1); got.append(s.recv(100))
+            except OSError:
+                pass
+            srv.close()
+        t = threading.Thread(target=go, daemon=True); t.start()
+        return srv.getsockname()[1], got, t
+
+    def test_signed_by_bambu(self):
+        port, _, _ = self.serve('real')
+        s, serial = printer.connect('127.0.0.1', f'{self.dir}/real.pem', port, 1); s.close()
+        self.assertEqual(serial, '00M00A000000000')
+
+    def test_anyone_else_gets_nothing(self):
+        port, got, t = self.serve('fake')
+        with self.assertRaisesRegex(printer.PrinterError, 'not a Bambu Lab printer'):
+            printer.connect('127.0.0.1', f'{self.dir}/real.pem', port, 1)
+        t.join(2)
+        self.assertEqual(got, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

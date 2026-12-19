@@ -1,0 +1,380 @@
+"""Every model in tests/samples goes through the whole tool: real slicing, reordering and checking.
+Drop a .3mf or .stl in that folder and it is tested too. Nothing here contacts the printer.
+
+SAMPLE=name   only samples whose name contains this
+"""
+import contextlib, glob, hashlib, io, json, os, re, shlex, shutil, sys, tempfile, unittest, zipfile
+import helpers
+from helpers import loaded, shop, slot
+import autoprint as ap
+import config
+import filaments
+import printer
+import represet
+from make_print import gbench, violations
+
+SAMPLES = sorted(p for e in ('3mf', 'stl') for p in glob.glob(os.path.join(helpers.ROOT, 'tests', 'samples', '*.' + e)) if os.environ.get('SAMPLE', '') in os.path.basename(p))
+RACK = loaded(slot('A1', colour='#C12E1F'), slot('A2', colour='#000000'), slot('A3', 'ABS', '#789D4A', 'Bambu ABS', 'GFB00'), slot('A4', colour='#FFFFFF', name='PolyLite PLA', fid='GFL00'))
+LEVELS = {'quality': ['--want', 'quality'], 'speed': ['--speed', '100', '--quality', '0', '--strength', '0'], 'strength': ['--want', 'strength']}
+
+
+def run(model, *args, rack=RACK, out=None, tries=9, conf=None, **cfg):
+    c = conf or helpers.cfg(**cfg)
+    a = ap.arguments([*(model if isinstance(model, list) else [model]), '--out', out, '--tries', str(tries), *args], c)
+    with contextlib.redirect_stdout(io.StringIO()):
+        return ap.run(a, c, rack)
+
+
+@unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
+class Pipeline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(prefix='samples_'); cls.old = ap.CACHE
+        ap.CACHE = os.path.join(cls.dir, 'cache')       # never trust results from an earlier version
+
+    @classmethod
+    def tearDownClass(cls):
+        ap.CACHE = cls.old; shutil.rmtree(cls.dir)
+
+    def out(self, n):
+        return os.path.join(self.dir, n)
+
+    def check_package(self, r, rack=RACK):
+        """What must be true of anything handed to the user."""
+        z = zipfile.ZipFile(r['print_file'])
+        g = z.read('Metadata/plate_1.gcode')
+        self.assertNotIn(b'<triangle', z.read('3D/3dmodel.model'), 'with a model inside, Bambu Studio would slice again')
+        self.assertEqual(hashlib.md5(g).hexdigest().upper(), z.read('Metadata/plate_1.gcode.md5').decode())
+        shown = int(re.search(r'key="prediction" value="(\d+)"', z.read('Metadata/slice_info.config').decode()).group(1))
+        if r['reordered']:
+            self.assertEqual(shown, r['with_heating_seconds'])
+        else:       # Bambu's own estimate is left alone; ours should be close (its heating differs by up to a minute)
+            self.assertAlmostEqual(shown, r['with_heating_seconds'], delta=60 + 0.02 * shown)
+        p = self.out('check.gcode'); open(p, 'wb').write(g)
+        rep = gbench(p, self.out('check.json'), '--raster', '--tip', str(ap.tip_for(r['hotend'])))[0]['report']
+        self.assertEqual(violations(rep), {})
+        self.assertEqual(rep['raster']['collision_moves'], 0)
+        self.assertAlmostEqual(rep['total_s'], r['estimated_seconds'], delta=2)
+        # factory printer code and limits, no scripts, only filaments that are loaded, one kind of them
+        c = ap.read_cfg(r['project_file'])
+        fac = represet.load('machine', filaments.machine(r['hotend']))
+        for k, v in fac.items():
+            if k in c and (k.endswith('_gcode') or k.startswith('machine_max_')):
+                self.assertEqual(c[k], represet.fit(v, c[k]), k)
+        self.assertFalse(c.get('post_process'))
+        self.assertEqual(c['enable_prime_tower'], '0')
+        self.assertLessEqual({f['slot'] for f in r['filaments']}, {s['slot'] for s in rack['slots']})
+        kinds = {filaments.kind(s['type']) for s in rack['slots'] if s['slot'] in {f['slot'] for f in r['filaments']}}
+        self.assertEqual(len(kinds), 1)
+        lo, hi = float(fac['min_layer_height'][0]), float(fac['max_layer_height'][0])
+        self.assertTrue(lo <= float(r['layer_height']) <= hi)
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(r['print_file']), 'report.md')))
+        json.dumps(r)
+        return c
+
+    def two_colours(self):
+        """A 30 mm tile with a raised bar in another colour, as a Bambu Studio project."""
+        p = self.out('tile.3mf')
+        if not os.path.exists(p):
+            ap.fresh_project([('base', '#FFFFFF', *helpers.box(0, 0, 0, 30, 30, 2)), ('bar', '#000000', *helpers.box(5, 12, 2, 25, 18, 2.6))], 0.4, p, 'tile', [])
+        return p
+
+    def fine_lines(self):
+        """A white tile with thin black lines, which only a small hot end draws well."""
+        p = self.out('lines.3mf')
+        if not os.path.exists(p):
+            v, t = [], []
+            for i in range(30):
+                a, b = helpers.box(3 + i * 1.1, 3, 1.6, 3.3 + i * 1.1, 37, 2)
+                t += [tuple(k + len(v) for k in x) for x in b]; v += a
+            ap.fresh_project([('base', '#FFFFFF', *helpers.box(0, 0, 0, 40, 40, 1.6)), ('lines', '#000000', v, t)], 0.4, p, 'lines', [])
+        return p
+
+    def edit(self, name, over=None, files=None):
+        src, dst = self.two_colours(), self.out(name + '.3mf')
+        with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, 'w') as zo:
+            for n in zi.namelist():
+                d = zi.read(n)
+                if n == 'Metadata/project_settings.config' and over:
+                    d = json.dumps(dict(json.loads(d), **over)).encode()
+                if files and n in files:
+                    d = files[n](d.decode()).encode()
+                zo.writestr(n, d)
+        return dst
+
+    def test_samples(self):
+        self.assertTrue(SAMPLES, 'tests/samples is empty')
+        for path in SAMPLES:
+            n = os.path.splitext(os.path.basename(path))[0]; got = {}
+            for level, args in LEVELS.items():
+                with self.subTest(sample=n, level=level):
+                    r = got[level] = run(path, *args, out=self.out(f'{n}_{level}'))
+                    c = self.check_package(r)
+                    self.assertEqual(c['curr_bed_type'], 'High Temp Plate')
+                    print(f"  {n:24.24s} {level:9s} {r['estimated']:>7s}  (stock {r['stock']:>7s})  {r['hotend']:g} mm, {r['layer_height']} layers, quality {r['quality_score']}, strength {r['strength_score']}", file=sys.stderr)
+            if len(got) == 3:
+                with self.subTest(sample=n, level='compared'):
+                    self.assertLessEqual(got['speed']['estimated_seconds'], got['quality']['estimated_seconds'])
+                    self.assertGreaterEqual(got['quality']['quality_score'], got['speed']['quality_score'])
+                    self.assertGreaterEqual(got['strength']['strength_score'], got['speed']['strength_score'])
+
+
+@unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
+class Odd(Pipeline):
+    """Unusual input. Small models, so these are quick."""
+    test_samples = None
+
+    def test_strength_on_two_overhanging_ends(self):
+        p = helpers.write_3mf(self.out('ends.3mf'), [
+            ('grip', None, *helpers.box(0, 0, 0, 40, 10, 10)),
+            ('left', None, *helpers.box(-9, 3, 3, 0, 7, 7)),
+            ('right', None, *helpers.box(40, 3, 3, 49, 7, 7))])
+        rack = dict(RACK, hotend=0.6)
+        r = run(p, '--material', 'ABS', '--want', 'strength', '--decline', 'all',
+                rack=rack, out=self.out('o_ends'), tries=3)
+        c = self.check_package(r, rack)
+        self.assertEqual((r['body'], r['walls'], r['infill']), ('solid', '6', '100%'))
+        self.assertEqual((c['sparse_infill_pattern'], c['brim_type'], c['brim_width']), ('alignedrectilinear', 'outer_only', '5'))
+        self.assertEqual(r['filaments'][0]['slot'], 'A3')
+        self.assertTrue(r['support']['plate_only'])
+        self.assertGreater(r['support']['volume_mm3'], 0)
+        areas = r['support']['regions']
+        self.assertEqual([a['bounds_mm'][0] for a in areas], [99, 148])
+        self.assertTrue(all(a['support_z_mm'] and 2 <= a['support_z_mm'] < 3 for a in areas))
+        self.assertGreater(r['detail_kept'], 0.5, 'brim and support must not dominate the model score')
+        self.assertTrue(r['detail_regions'])
+        self.assertNotIn('model: None', ' '.join(r['warnings']))
+
+    def test_strength_with_kept_settings(self):
+        p = self.edit('kept', dict(wall_loops='3', sparse_infill_density='21%', brim_type='no_brim'))
+        r = run(p, '--want', 'strength', '--keep', 'wall_loops,sparse_infill_density,brim_type,layer_height',
+                '--decline', 'all', rack=dict(RACK, hotend=0.6), out=self.out('o_kept'), tries=2)
+        self.assertEqual(r['layer_height'], ap.read_cfg(p)['layer_height'])
+        self.assertEqual((r['walls'], r['infill'], r['brim_type']), ('3', '21%', 'no_brim'))
+
+    def test_real_slicer_parameter_error(self):
+        p = self.edit('invalid', dict(sparse_infill_density='100%', sparse_infill_pattern='cubic'))
+        with self.assertRaisesRegex(ap.Failed, 'sparse_infill_pattern.*100%.*alignedrectilinear'):
+            run(p, '--decline', 'all', out=self.out('o_invalid'), tries=1)
+
+    def test_a_tampered_project_is_made_safe(self):
+        p = self.edit('bad', {'post_process': [f'touch {self.out("ran")}'], 'machine_max_acceleration_x': ['99999'] * 2, 'machine_start_gcode': 'G28\nM104 S300\n',
+                              'nozzle_temperature': ['300', '300'], 'filament_max_volumetric_speed': ['60', '60']})
+        r = run(p, out=self.out('o_bad'), tries=3)
+        self.check_package(r)
+        self.assertFalse(os.path.exists(self.out('ran')))
+        w = ' '.join(r['warnings'])
+        self.assertIn('post-processing script', w); self.assertIn('machine_start_gcode', w)
+
+    def test_colours_in_one_slot_need_no_filament_change(self):
+        one = loaded(slot('A2', colour='#202020'))
+        r = run(self.two_colours(), out=self.out('o_one'), rack=one, tries=3)
+        self.check_package(r, one)
+        self.assertEqual(r['filament_changes'], 0)
+        self.assertIn('will both come out of A2', ' '.join(r['warnings']))
+
+    def test_a_painted_model(self):
+        bar = lambda m: re.sub(r'<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"/>', r'<triangle v1="\1" v2="\2" v3="\3" paint_color="4"/>', m, count=12)
+        ex = lambda m: m.replace('key="extruder" value="1"', 'key="extruder" value="2"')
+        p = self.edit('painted', files={'3D/3dmodel.model': bar, 'Metadata/model_settings.config': ex})
+        r = run(p, out=self.out('o_paint'), tries=3)
+        self.check_package(r)
+        self.assertEqual(len(r['filaments']), 2)
+        one = loaded(slot('A2', colour='#202020'))
+        r = run(p, out=self.out('o_paint1'), rack=one, tries=3)
+        self.check_package(r, one)
+        self.assertEqual(r['filament_changes'], 0)
+
+    def test_coloured_stls(self):
+        a, b = (helpers.write_stl(self.out(n + '.stl'), *helpers.box(*c)) for n, c in (('base', (0, 0, 0, 30, 30, 2)), ('bar', (5, 12, 2, 25, 18, 2.6))))
+        r = run([a + ':#FFFFFF', b + ':#111111'], out=self.out('o_stl'), tries=3)
+        self.check_package(r)
+        self.assertEqual({f['slot'] for f in r['filaments']}, {'A4', 'A2'})
+
+    def test_hot_ends(self):
+        p = self.two_colours()
+        for n in (0.2, 0.6):
+            r = run(p, '--use', f'hotend={n}', '--decline', 'all', out=self.out(f'o_{n}'), tries=3)
+            self.check_package(r)
+            self.assertEqual((r['hotend'], r['question']), (n, None))
+            self.assertIn(f'Fit the {n:g} mm hot end', r['before_printing'][0], 'the 0.4 mm one is fitted')
+        r = run(p, out=self.out('o_only'), tries=3, hotends=[{'diameter': 0.4}])
+        self.assertEqual((r['hotend'], r['question'], r['before_printing']), (0.4, None, []))
+        with self.assertRaisesRegex(ap.Failed, '0.8'):
+            run(p, '--use', 'hotend=0.8', out=self.out('o_8'))
+
+    def test_a_hot_end_the_filament_cannot_use_is_skipped(self):
+        cf = loaded(slot('A1', 'PLA-CF', '#222222', 'Bambu PLA-CF', 'GFA50'))
+        s = helpers.write_stl(self.out('block.stl'), *helpers.box(0, 0, 0, 20, 30, 10))
+        r = run(s, '--want', 'quality', out=self.out('o_cf'), rack=cf, tries=4)
+        self.assertEqual(r['hotend'], 0.4)
+        self.assertNotIn(0.2, [x['hotend'] for x in r['other_hotends']] + [(r['question'] or {'with_swaps': {'hotend': None}})['with_swaps']['hotend']])
+
+    def test_kept_settings_are_kept(self):
+        p = self.edit('mine', {'wall_loops': '5', 'layer_height': '0.16'})
+        r = run(p, '--want', 'speed', '--keep', 'wall_loops,layer_height', out=self.out('o_keep'), tries=4)
+        self.assertEqual((r['walls'], r['layer_height']), ('5', '0.16'))
+
+    def test_little_left_on_a_spool(self):
+        low = loaded(slot('A1', colour='#FFFFFF', remain=0, weight=1000), slot('A2', colour='#000000', remain=90, weight=1000))
+        r = run(self.two_colours(), out=self.out('o_low'), rack=low, tries=3)
+        self.assertTrue(any(w.startswith('A1 has about 0 g left') for w in r['warnings']), r['warnings'])
+        self.assertFalse(any(w.startswith('A2 has') for w in r['warnings']))
+
+    def test_other_filament_sources(self):
+        p = self.two_colours()
+        r = run(p, '--filament', 'PolySonic PLA', out=self.out('o_fil'), tries=3, rack=None)
+        self.assertTrue(all('PolySonic' in f['preset'] for f in r['filaments']))
+        r = run(p, '--filaments', 'project', out=self.out('o_proj'), tries=3, rack=None)
+        self.assertEqual(r['filament_source'], 'project')
+
+    def test_nothing_known_about_the_filaments(self):
+        nothing = {'slots': [], 'hotend': None, 'plate': None, 'source': None, 'warnings': ['it is off']}
+        for args in ([], ['--decline', 'all']):
+            with self.assertRaisesRegex(ap.Failed, 'do not know which filaments'):
+                run(self.two_colours(), *args, out=self.out('o_none'), rack=nothing)
+
+    def test_clear_errors(self):
+        sliced = run(self.two_colours(), out=self.out('o_s'), tries=3)['print_file']
+        junk = self.out('junk.3mf'); open(junk, 'w').write('no')
+        big = helpers.write_stl(self.out('big.stl'), *helpers.box(0, 0, 0, 300, 20, 5))
+        other = self.out('x.obj'); open(other, 'w').write('v 0 0 0')
+        two = self.edit('two', {'nozzle_diameter': ['0.4', '0.4']})
+        for f, msg in ((sliced, 'no model'), (junk, 'not a valid 3MF'), (big, '250 mm'), (other, 'only .3mf and .stl'), (self.out('nope.stl'), 'no such file'), (two, 'two nozzles')):
+            with self.assertRaisesRegex(ap.Failed, msg):
+                run(f, out=self.out('o_err'))
+        with self.assertRaisesRegex(ap.Failed, 'no plate 4'):
+            run(self.two_colours(), '--plate', '4', out=self.out('o_err'))
+        for bad in (['--speed', '150'], ['--want', 'cheap'], ['--speed', '0', '--quality', '0', '--strength', '0']):
+            with self.assertRaises(ap.Failed):
+                run(self.two_colours(), *bad, out=self.out('o_err'))
+
+    def test_the_same_question_again_is_answered_from_memory(self):
+        a = run(self.two_colours(), out=self.out('o_m1'), tries=6); b = run(self.two_colours(), out=self.out('o_m2'), tries=6)
+        self.assertEqual((a['estimated_seconds'], a['hotend'], a['layer_height']), (b['estimated_seconds'], b['hotend'], b['layer_height']))
+        self.assertLess(b['seconds_taken'], a['seconds_taken'] + 1)
+
+
+@unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
+class Swapping(Pipeline):
+    """The question whether to swap parts, and every answer to it."""
+    test_samples = None
+
+    def ask(self, name, *args, tries=4, model=None, **load):
+        c = shop(load=load); out = self.out(name)
+        return c, run(model or self.two_colours(), *args, out=out, tries=tries, conf=c, rack=printer.loaded(c))
+
+    def answer(self, c, command):
+        """Run the command from the report, as the assistant would."""
+        words = shlex.split(command)
+        self.assertEqual(words[:2], ['python3', 'scripts/autoprint.py'])
+        a = ap.arguments(words[2:], c)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return ap.run(a, c, printer.loaded(c))
+
+    def test_a_white_box_with_no_white_loaded(self):
+        stl = os.path.join(self.dir, 'white_box.stl'); helpers.write_stl(stl, *helpers.box(0, 0, 0, 20, 20, 6))
+        c, r = self.ask('white', model=[stl + ':white'])
+        self.check_package(r, printer.loaded(c))
+        self.assertEqual([(x['wanted'].split()[0], x['owned'] is not None) for x in r['wrong_colours']], [('white', True)])
+        self.assertIn('WRONG COLOUR', ' '.join(r['warnings']))
+        cli = open(os.path.join(helpers.ROOT, 'docs', 'CLI.md')).read()
+        for field in [*r, *r['question']]:      # the reference names everything the report holds
+            self.assertIn(f'`{field}`', cli)
+        q = r['question']; new = [x['use'].partition('=')[2] for x in q['swaps'] if x['part'].startswith('slot')]
+        self.assertTrue(new and set(new) <= {'white', 'fast-white'}, q['swaps'])
+        self.assertIn('printed in', q['ask'])
+
+        yes = self.answer(c, q['if_yes'])
+        self.assertEqual(yes['wrong_colours'], [])
+        self.assertIn(yes['filaments'][0]['id'], ('white', 'fast-white'))
+
+        c, r = self.ask('any', '--colours', 'any', model=[stl + ':white'])
+        self.assertEqual((r['wrong_colours'], r['colour_matching']), ([], 'any'))
+        self.assertFalse([x for x in (r['question'] or {'swaps': []})['swaps'] if x['part'].startswith('slot')])
+
+    def test_yes_no_and_only_some(self):
+        c, r = self.ask('q', '--want', 'quality', tries=6, model=self.fine_lines())
+        # whatever the answer is, what is loaded can be printed right away
+        self.check_package(r, printer.loaded(c))
+        self.assertEqual((r['hotend'], r['before_printing']), (0.6, []))
+        self.assertIn('too coarse for this model', ' '.join(r['warnings']))
+        q = r['question']; use = {x['use'].partition('=')[0]: x for x in q['swaps']}
+        self.assertLessEqual({'hotend', 'A4'}, set(use), 'finer, and white instead of clear')
+        self.assertIn('white', use['A4']['use'])
+        self.assertTrue(q['ask'].endswith('?') and all(x['why'] and x['minutes'] > 0 for x in q['swaps']))
+        self.assertGreater(q['with_swaps']['quality'], q['as_loaded']['quality'])
+        self.assertGreater(q['with_swaps']['colours'], q['as_loaded']['colours'])
+        self.assertIn('Swap something first?', open(os.path.join(self.out('q'), 'report.md')).read())
+
+        yes = self.answer(c, q['if_yes'])
+        self.check_package(yes, ap.swapped_in(printer.loaded(c), config.changes([x['use'] for x in q['swaps']]), c))
+        self.assertIsNone(yes['question'])
+        self.assertEqual(yes['hotend'], q['with_swaps']['hotend'])
+        self.assertEqual(len(yes['before_printing']), len(q['swaps']))
+        self.assertGreaterEqual(yes['quality_score'], q['with_swaps']['quality'] - 3, 'what was promised')
+
+        some = self.answer(c, re.sub(r"(--use )\S+", r'\1' + use['A4']['use'], q['if_yes']))
+        self.assertEqual((some['hotend'], some['question']), (0.6, None))
+        self.assertEqual([f['id'] for f in some['filaments'] if f['slot'] == 'A4'], [use['A4']['use'][3:]])
+
+    def test_declining_works_with_what_is_there(self):
+        c, r = self.ask('no', '--decline', 'all', '--want', 'quality', model=self.fine_lines())
+        self.check_package(r, printer.loaded(c))
+        self.assertEqual((r['question'], r['hotend'], r['other_hotends']), (None, 0.6, []))
+        self.assertIn('too coarse for this model', ' '.join(r['warnings']))
+        c, r = self.ask('no_hotend', '--decline', 'hotend', '--want', 'quality', model=self.fine_lines())
+        self.assertEqual([x['use'][:2] for x in r['question']['swaps']], ['A4'])
+        c, r = self.ask('no_filament', '--decline', 'filament', '--want', 'quality', model=self.fine_lines())
+        self.assertEqual([x['part'] for x in r['question']['swaps']], ['hot end'])
+
+    def test_fast_is_no_excuse_for_lost_details(self):
+        c, r = self.ask('fastlines', '--want', 'speed', model=self.fine_lines(), A4='fast-white')
+        self.assertLess(r['question']['with_swaps']['hotend'], 0.6)
+        self.assertIn('detail is lost', r['question']['as_loaded_problem'])
+
+    def test_a_small_gain_is_not_worth_a_hot_end_change(self):
+        c, r = self.ask('small', '--want', 'quality', A4='white')
+        self.assertIsNone(r['question'], 'an 8 minute tile without details')
+        self.assertEqual({x['hotend'] for x in r['other_hotends']}, {0.2, 0.4}, 'but the report shows them')
+
+    def test_nothing_is_asked_when_the_best_is_loaded(self):
+        c, r = self.ask('fine', '--want', 'speed', A4='fast-white')
+        self.check_package(r, printer.loaded(c))
+        self.assertIsNone(r['question'])
+
+    def test_the_users_example(self):
+        """TPU and the 0.2 mm hot end are loaded. Something else is better, but if declined it still has to work."""
+        block = helpers.write_stl(self.out('block.stl'), *helpers.box(0, 0, 0, 20, 20, 6))
+        tpu = dict(hotend=0.2, A1='', A2='', A3='', A4='', EXT='flex')
+        c, r = self.ask('tpu', model=block, tries=3, **tpu)
+        uses = [x['use'] for x in r['question']['swaps']]
+        self.assertIn('hotend=', uses[0]); self.assertEqual(len(uses), 2)
+        self.assertLess(r['question']['with_swaps']['seconds'], r['question']['as_loaded']['seconds'] / 3)
+        for x in (r, self.ask('tpu_no', '--decline', 'all', model=block, tries=3, **tpu)[1]):
+            self.check_package(x, printer.loaded(c))
+            self.assertEqual((x['hotend'], [f['id'] for f in x['filaments']]), (0.2, ['flex']))
+            self.assertIn('clog', ' '.join(x['warnings']))
+            self.assertIn('external spool', ' '.join(x['before_printing']))
+            self.assertLess(float(ap.read_cfg(x['project_file'])['filament_max_volumetric_speed'][0]), 2)
+
+    def test_a_needed_material(self):
+        block = helpers.write_stl(self.out('block2.stl'), *helpers.box(0, 0, 0, 20, 20, 6))
+        c, r = self.ask('flex', '--material', 'TPU', model=block, tries=3)
+        self.assertIn('EXT=flex', [x['use'] for x in r['question']['swaps']])
+        self.assertIn('TPU', ' '.join(r['warnings']), 'what is loaded is not what was asked for')
+
+    def test_when_nothing_loaded_can_be_printed(self):
+        load = dict(hotend=0.2, A1='carbon', A2='', A3='', A4='')       # carbon fibre would wear out the 0.2 mm one
+        os.makedirs(self.out('never')); stale = os.path.join(self.out('never'), 'tile.gcode.3mf'); open(stale, 'w').close()
+        c, r = self.ask('never', **load)
+        self.assertIsNone(r['print_file']); self.assertFalse(os.path.exists(stale), 'an older file must not be taken for this one')
+        self.assertTrue(r['question']['required']); self.assertIn('wear out', r['question']['as_loaded_problem'])
+        yes = self.answer(c, r['question']['if_yes'])
+        self.assertTrue(os.path.exists(yes['print_file']))
+        with self.assertRaisesRegex(ap.Failed, 'wear out'):
+            self.ask('never', '--decline', 'all', **load)
+
+
+if __name__ == '__main__':
+    unittest.main()

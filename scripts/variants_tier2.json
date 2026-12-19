@@ -1,0 +1,137 @@
+{
+ "lean": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2"
+ },
+ "lean_fl1": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2",
+  "initial_layer_infill_speed": "90",
+  "reduce_infill_retraction": "1"
+ },
+ "lean_fl1_bridge": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2",
+  "initial_layer_infill_speed": "90",
+  "reduce_infill_retraction": "1",
+  "filament_bridge_speed": "40"
+ },
+ "ext_fl1": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "3",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "2",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "5%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "1",
+  "initial_layer_infill_speed": "90",
+  "reduce_infill_retraction": "1"
+ },
+ "WHATIF_lean_flow3": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2",
+  "filament_max_volumetric_speed": "3"
+ },
+ "WHATIF_ext_flow3": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "3",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "2",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "5%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "1",
+  "filament_max_volumetric_speed": "3"
+ },
+ "WHATIF_lean_flow4": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2",
+  "filament_max_volumetric_speed": "4"
+ },
+ "WHATIF_ext_flow4": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "3",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "2",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "5%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "1",
+  "filament_max_volumetric_speed": "4"
+ },
+ "WHATIF_lean_flow6": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2",
+  "filament_max_volumetric_speed": "6"
+ },
+ "WHATIF_ext_flow6": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "3",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "2",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "5%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "1",
+  "filament_max_volumetric_speed": "6"
+ },
+ "WHATIF_lean_flow10": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "4",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "10%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "2",
+  "filament_max_volumetric_speed": "10"
+ },
+ "WHATIF_ext_flow10": {
+  "enable_prime_tower": "0",
+  "top_shell_layers": "3",
+  "top_shell_thickness": "0",
+  "bottom_shell_layers": "2",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "5%",
+  "sparse_infill_pattern": "lightning",
+  "wall_loops": "1",
+  "filament_max_volumetric_speed": "10"
+ }
+}

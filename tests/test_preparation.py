@@ -1,0 +1,110 @@
+"""Geometry and preset decisions, independent of a real printer."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import helpers
+import autoprint as ap
+import make_print
+import overhangs
+import tradeoff
+
+
+def block(*box):
+    return ('part', None, *helpers.box(*box))
+
+
+class Overhangs(unittest.TestCase):
+    def test_stacked_colours_and_tiny_ledges_need_no_support(self):
+        s = overhangs.scan([block(0, 0, 0, 8, 8, 2), block(1, 1, 2, 6, 6, 3),
+                            block(8, 0, 1, 8.5, 0.5, 2)])
+        self.assertEqual((s['recommendation'], s['regions']), ('none', []))
+        self.assertEqual(overhangs.settings(s, 'auto', {}, []), {})
+
+    def test_downward_slope_and_reversed_winding(self):
+        def slope(rise):
+            v, f = helpers.box(0, 0, 1, 10, 5, 20)
+            v = [(x, y, z + rise*x/10 if z == 1 else z) for x, y, z in v]
+            return overhangs.scan([('slope', None, v, [(a, c, b) for a, b, c in f])])
+        self.assertEqual(slope(2)['recommendation'], 'plate')
+        self.assertEqual(slope(12)['recommendation'], 'none')
+
+    def test_model_blocks_support_and_auto_does_not_fill_a_cavity(self):
+        s = overhangs.scan([block(0, 0, 0, 10, 10, 1), block(0, 0, 4, 10, 10, 5)])
+        self.assertEqual(s['recommendation'], 'everywhere')
+        self.assertEqual(s['regions'][0]['path'], 'model')
+        self.assertEqual(overhangs.settings(s, 'auto', {}, []), {})
+        self.assertEqual(overhangs.settings(s, 'everywhere', {}, [])['support_on_build_plate_only'], '0')
+        warnings = []
+        overhangs.report(s, 'auto', {}, {}, warnings, b'')
+        self.assertIn('No support extrusion', ' '.join(warnings))
+        self.assertIn('--supports everywhere', ' '.join(warnings))
+
+    def test_project_overrides(self):
+        s = overhangs.scan([block(0, 0, 2, 10, 10, 4)])
+        for cfg in ({'enable_support': '1'}, {'support_type': 'tree(manual)'}):
+            self.assertEqual(overhangs.settings(s, 'auto', cfg, []), {})
+        self.assertEqual(overhangs.settings(s, 'project', {}, []), {})
+        self.assertEqual(overhangs.settings(s, 'off', {}, []), {'enable_support': '0'})
+        self.assertEqual(overhangs.settings(s, 'plate', {}, ['enable_support']), {})
+        self.assertNotIn('support_type', overhangs.settings(s, 'auto', {}, ['support_type']))
+
+    def test_support_moves_crossing_a_region_and_no_false_hits_from_travel(self):
+        s = overhangs.scan([block(0, 0, 3, 5, 5, 4), block(10, 0, 3, 15, 5, 4)])
+        moves = (b'; Z_HEIGHT: 2.7\n; FEATURE: Support interface\nG1 X2 Y-3\nG1 X2 Y4 E.2\n'
+                 b'G1 X12 Y-3\nG1 X12 Y4 E-.2\n; FEATURE: Outer wall\nG1 X12 Y-3 E.2\n')
+        warnings = []
+        info = overhangs.report(s, 'auto', {'extruder_offset': ['0x2'], 'enable_support': '1'},
+                                {'Support interface': {'volume_mm3': 1}}, warnings, moves)
+        self.assertEqual([r['support_z_mm'] for r in info['regions']], [2.7, None])
+        self.assertIn('below X10.0', ' '.join(warnings))
+
+
+class Presets(unittest.TestCase):
+    def test_relative_priorities_and_explicit_body(self):
+        for want, expected in [('strength', 'solid'), ('strength,speed', 'functional'),
+                               ('strength,quality', 'functional'), ('speed', 'standard')]:
+            self.assertEqual(ap.arguments(['a.stl', '--want', want], helpers.cfg()).body, expected)
+        self.assertEqual(tradeoff.body_preset(dict(speed=25, quality=25, strength=25), 'auto'), 'standard')
+        self.assertEqual(tradeoff.body_preset(dict(speed=10, quality=10, strength=30), 'auto'), 'solid')
+        self.assertEqual(tradeoff.body_preset(tradeoff.want('strength'), 'standard'), 'standard')
+
+    def test_strength_floors_and_hard_speed_cap(self):
+        for preset, walls, density in [('functional', '4', '40%'), ('solid', '6', '100%')]:
+            s = tradeoff.settings(tradeoff.Point(0.6, 0.24, 1, 0), 0.62, 0.62, 37, 1000, preset)
+            self.assertEqual((s['wall_loops'], s['sparse_infill_density']), (walls, density))
+            self.assertEqual(s['outer_wall_speed'], '37')
+        self.assertEqual(s['sparse_infill_pattern'], 'alignedrectilinear')
+        fine = tradeoff.settings(tradeoff.Point(0.6, 0.24, 10, 0), 0.62, 0.62, preset='functional')
+        self.assertEqual(fine['outer_wall_speed'], '60')
+
+    def test_detail_location_uses_bed_coordinates(self):
+        tile = dict(bounds_mm=[4, 4, 9, 9], missing=3, extra=0, colour=0, height=1)
+        r = tradeoff.Result(tradeoff.Point(.6, .24, 5, 5), kept=.4, extra={'regions': [tile]})
+        scan = overhangs.scan([block(4, 10, 2, 6, 12, 6)])
+        warn = []
+        regions = ap.detail_report(r, .2, scan, warn, {'extruder_offset': ['0x2']})
+        self.assertEqual(regions[0]['bounds_mm'], [4, 6, 9, 11])
+        self.assertIn('overhang', warn[0])
+        self.assertIn('missing outline', warn[0])
+        self.assertNotIn('text and codes', warn[0])
+
+
+class Diagnostics(unittest.TestCase):
+    def test_generic_result_includes_parameter_and_remedy(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'result.json').write_text(json.dumps(dict(return_code=-18, error_string='Invalid parameters')))
+            log = "Param values in 3mf/config error:\nsparse_infill_pattern: cubic doesn't work at 100%% density\n"
+            message = make_print.slicer_result(d, log + 'access_code: private\n')['error_string']
+            self.assertIn('sparse_infill_pattern: cubic', message)
+            self.assertIn('alignedrectilinear', message)
+            self.assertNotIn('private', message)
+            self.assertNotIn('%%', message)
+
+    def test_broken_result_still_reports_the_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'result.json').write_text('{')
+            r = make_print.slicer_result(d, '[error] plate too full', 3)
+            self.assertEqual(r['return_code'], 3)
+            self.assertIn('plate too full', r['error_string'])

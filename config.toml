@@ -1,0 +1,106 @@
+# What is on the printer, what else you own, and what you prefer. scripts/autoprint.py reads this on every run.
+# Show it as a table:      python3 scripts/config.py
+# Record a swap you made:  python3 scripts/config.py loaded hotend=0.4 A4=pla-jade-white
+
+
+# ---- On the printer right now -----------------------------------------------------------------------------
+# Names are the ids from [inventory] below. Leave a slot empty ("") if nothing is in it.
+# If the printer can be read (see [printer]), the slots it reports win over the ones written here.
+
+[loaded]
+hotend = 0.6
+plate = "Engineering Plate"
+A1 = "pla-red"
+A2 = "pla-black"
+A3 = "abs-olive"
+A4 = "polylite-clear"
+EXT = ""                    # the external spool holder; TPU can only go here, never in the AMS
+
+
+# ---- Everything you own -----------------------------------------------------------------------------------
+# The script may suggest swapping in anything listed here. Delete what you no longer have.
+
+[inventory]
+
+# material is optional and only matters for abrasive filaments (carbon fibre): "stainless_steel",
+# "hardened_steel", "tungsten_carbide" or "brass". Left out, it is what Bambu ships: stainless for the
+# 0.2 mm, hardened for the others.
+hotends = [
+  { diameter = 0.2 },
+  { diameter = 0.4 },
+  { diameter = 0.6 },
+]
+
+# "Cool Plate", "Engineering Plate", "High Temp Plate" (smooth PEI), "Textured PEI Plate", "Supertack Plate"
+plates = ["High Temp Plate", "Engineering Plate"]
+
+# id      your short name for it, used in [loaded]
+# name    what Bambu Studio calls the filament (or a preset in profiles/)
+# hex     its colour; two or more for a gradient. These are Bambu's own values, looked up by `code`.
+# grams   what a full spool holds. clear = true for transparent. spools = how many you have (1 if left out).
+# note    anything to be reminded of whenever it is used
+filaments = [
+  # seen in the printer, not in the photos
+  { id = "pla-black", name = "Bambu PLA Basic", color = "Black", hex = "#000000", grams = 1000, code = "10101" },
+  { id = "abs-olive", name = "Bambu ABS", color = "Olive", hex = "#789D4A", grams = 1000, code = "40502" },
+  { id = "polylite-clear", name = "PolyLite PLA", color = "Clear", hex = "#FFFFFF", clear = true, grams = 1000 },
+
+  # plain PLA
+  { id = "pla-red", name = "Bambu PLA Basic", color = "Red", hex = "#C12E1F", grams = 1000, code = "10200", spools = 2 },
+  { id = "pla-jade-white", name = "Bambu PLA Basic", color = "Jade White", hex = "#FFFFFF", grams = 1000, code = "10100" },
+  { id = "pla-yellow", name = "Bambu PLA Basic", color = "Yellow", hex = "#F4EE2A", grams = 1000, code = "10400" },
+  { id = "pla-bronze", name = "Bambu PLA Basic", color = "Bronze", hex = "#847D48", grams = 1000, code = "10801" },
+  { id = "pla-beige", name = "Bambu PLA Basic", color = "Beige", hex = "#F7E6DE", grams = 1000, code = "10201" },
+  { id = "pla-mistletoe-green", name = "Bambu PLA Basic", color = "Mistletoe Green", hex = "#3F8E43", grams = 1000, code = "10502" },
+  { id = "pla-ocean-meadow", name = "Bambu PLA Basic", color = "Ocean to Meadow", hex = ["#307FE2", "#54FF9B"], grams = 1000, code = "10902" },
+  { id = "polysonic-white", name = "PolySonic PLA", color = "White", hex = "#FFFFFF", grams = 1000, note = "PolySonic's 24 mm³/s is Polymaker's figure from a longer hot end: run Bambu Studio's Max flow rate calibration with this spool once" },
+
+  # PLA with a special look
+  { id = "silk-gold", name = "Bambu PLA Silk", color = "Gold", hex = "#E5B03D", grams = 1000, code = "13401" },
+  { id = "silk-blue", name = "Bambu PLA Silk", color = "Blue", hex = "#147BD1", grams = 1000, code = "13601" },
+  { id = "marble-white", name = "Bambu PLA Marble", color = "White Marble", hex = "#F7F3F0", grams = 1000, code = "13103" },
+  { id = "sparkle-slate", name = "Bambu PLA Sparkle", color = "Slate Gray Sparkle", hex = "#8E9089", grams = 1000, code = "13102" },
+  { id = "wood-clay-brown", name = "Bambu PLA Wood", color = "Clay Brown", hex = "#995F11", grams = 1000, code = "13801" },
+
+  # other materials
+  { id = "placf-black", name = "Bambu PLA-CF", color = "Black", hex = "#000000", grams = 250, code = "14100" },
+  { id = "placf-burgundy", name = "Bambu PLA-CF", color = "Burgundy Red", hex = "#951E23", grams = 1000, code = "14200" },
+  { id = "tpu-blue", name = "Bambu TPU 95A HF", color = "Blue", hex = "#0072CE", grams = 1000, code = "51600" },
+  { id = "support-pla", name = "Bambu Support For PLA", color = "White", hex = "#FFFFFF", grams = 250, code = "65104" },
+]
+
+
+# ---- What you prefer --------------------------------------------------------------------------------------
+
+# Used when a run does not say what matters. 0 to 100 each; only the balance between them counts.
+[defaults]
+speed = 50
+quality = 50
+strength = 50
+# "match": a colour the model has (or you name) is kept; a white box is never offered in black.
+# "any": the colour does not matter, the filament is picked by the three numbers above.
+# For one print: --colours any, --colours match, or name them: --colours white
+colours = "match"
+
+# How long each swap takes you. Swapping only to save time is suggested if it saves more than this.
+[swap_minutes]
+hotend = 10
+filament = 2
+plate = 1
+
+
+# ---- The printer ------------------------------------------------------------------------------------------
+
+[printer]
+model = "Bambu Lab X1 Carbon"
+
+# Where the printer's access code comes from, needed to ask the printer what is in its slots:
+#   "keychain"      the macOS keychain (see scripts/printer.py for the one command that saves it)
+#   "bambu-studio"  the copy Bambu Studio keeps on this Mac
+#   "env"           the environment variable BAMBU_ACCESS_CODE
+#   "off"           never ask the printer; [loaded] above is all there is
+# Do not write the code itself here.
+access_code_from = "keychain"
+
+# The printer is found automatically, and its address is then kept in the macOS keychain, not in this file.
+# If it cannot be found, run `python3 scripts/printer.py` in Terminal: it asks for the address.

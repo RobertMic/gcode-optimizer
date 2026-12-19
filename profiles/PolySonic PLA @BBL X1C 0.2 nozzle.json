@@ -1,0 +1,34 @@
+{
+    "type": "filament",
+    "name": "PolySonic PLA @BBL X1C 0.2 nozzle",
+    "inherits": "Generic PLA High Speed @BBL X1C 0.2 nozzle",
+    "from": "User",
+    "instantiation": "true",
+    "filament_settings_id": [
+        "PolySonic PLA @BBL X1C 0.2 nozzle"
+    ],
+    "filament_vendor": [
+        "Polymaker"
+    ],
+    "compatible_printers": [
+        "Bambu Lab X1 Carbon 0.2 nozzle"
+    ],
+    "filament_max_volumetric_speed": [
+        "2",
+        "2"
+    ],
+    "nozzle_temperature": [
+        "220",
+        "220"
+    ],
+    "nozzle_temperature_initial_layer": [
+        "220",
+        "220"
+    ],
+    "nozzle_temperature_range_low": [
+        "190"
+    ],
+    "nozzle_temperature_range_high": [
+        "230"
+    ]
+}

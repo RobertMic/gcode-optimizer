@@ -1,0 +1,4 @@
+interface:
+  display_name: "Optimize a 3D print"
+  short_description: "Model in, checked ready-to-print Bambu Studio file out"
+  default_prompt: "Optimize this model for my printer. Quality and speed matter, strength does not. Ask me before counting on parts that are not loaded."

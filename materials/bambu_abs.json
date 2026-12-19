@@ -18,7 +18,7 @@
     },
     "shrinkage": {
       "state": "on",
-      "source": "Estimate. We have no measured data for ABS. The curves have the form of PLA (Farh and Gribniak, Materials 18 (2025) 4537), moved to the glass temperature of ABS. Expansion is a usual value for ABS. The bond to the plate is the curve of PLA, moved in the same way.",
+      "source": "Estimate. We have no measured data for ABS. The curves have the form of PLA (Farh and Gribniak, Materials 18 (2025) 4537), moved to the glass temperature of ABS. Expansion is a usual value for ABS. The bond to the plate is the curve of PLA, moved in the same way. Measured blocks agree within a factor of 3: Ramian and others, Materials 14 (2021) 7070.",
       "expansion": 9e-5,
       "poisson": 0.36,
       "stiffness": [[25, 2000], [60, 1800], [80, 1600], [100, 1000], [110, 300], [120, 50], [130, 10], [140, 1]],

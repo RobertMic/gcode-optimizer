@@ -151,7 +151,7 @@ All its results have low confidence: no print of ours has confirmed them.
 - **Bond to the plate.** We calculated the cylinder test of Snapp and others (https://par.nsf.gov/servlets/purl/10291472) with our solver. The measured forces
   give 0.99 MPa at 30 °C, 0.79 at 40, 0.95 at 50, 1.81 at 60, 2.49 at 70 and 1.78 at 80. The files use 0.9 up to 50 °C and 1.8 from 60 to 80 °C.
   The first value was a hand estimate (0.5 MPa below 60 °C) and did not agree with that test. The plate there was polyimide, not Bambu's PEI.
-- ABS: no measured values found. Expansion and the curves of stiffness and bond are estimates.
+- ABS: expansion and the curves of stiffness and bond are estimates. The measured blocks below agree with them.
 - Five local slices (cards of about 180 × 65 mm, 2.4 mm high, plate 35 °C, voxels of 0.4 mm): lift 0.09 to 0.14 mm. The limit is 0.1 mm, and three of them get R8.
   Three bridges over sparse infill get R5 (sag 1.0 to 8.0 mm). No move touches plastic that moved up.
 - **Do not raise `LIFT` to remove these findings.** We tried 0.2 mm and put 0.1 mm back, because nothing measured supports 0.2. A measured card can decide it.
@@ -159,6 +159,39 @@ All its results have low confidence: no print of ours has confirmed them.
 - Run time of the movement: 2 to 8 s for the local slices, up to about 40 s when a part comes loose. An exact solve for each column of nodes made it 3 to 6 times faster.
 - Limits of the model: no creep, no permanent bending, support counts as joined to the part, thin walls in large blocks are too stiff.
   We did not calculate the test part of Farh and Gribniak again (it moved 6.5 mm at its ends).
+
+## Lift by plate and filament (2026-12-19)
+
+- **Benchmark for ABS.** Ramian, Ramian and Dziob, Materials 14 (2021) 7070 (https://www.mdpi.com/1996-1944/14/22/7070) printed blocks of 30 mm
+  width and height in an open printer: plate 90 °C (glass with an adhesive sheet), nozzle 255 °C, 20% infill. Lift of the edges in mm, measured with a caliper:
+
+  | Length (mm) | Measured | Our model | No stop | No stop, bond 1.8 MPa | No stop, bond 3.6 MPa |
+  |---|---|---|---|---|---|
+  | 30 | 0.86 | 0.62 | 0.71 | 0.50 | – |
+  | 60 | 1.57 | 0.92 | 2.49 | 1.51 | 0.89 |
+  | 90 | 2.78 | 1.57 | 4.77 | 2.74 | – |
+  | 120 | 4.27 | 1.75 | 8.35 | 4.02 | 1.70 |
+
+  Our model uses 0.9 MPa at 90 °C and stops when half of the foot is loose. So it finds the failure, but its lift is too low after that. "No stop" was a
+  temporary copy. With 1.8 MPa three of four blocks are within 6%; the 30 mm block is 40% too low. The paper does not give the layer height, the walls or the
+  bond. So this is agreement, not proof, and we did not change the bond: 0.9 is the careful value. `tests/test_shape.py` has the blocks of 30 and 90 mm.
+  We read the table in a summary of the page.
+- **The plate matters as much as the filament.** In the model, two times the bond gives about half of the lift of a long ABS block.
+- **No public force for Bambu's plates.** We searched and found only statements of sellers and users. Textured PEI "3.5 to 5.0 MPa" for ABS
+  (theindustrialmaker.com) has no source or method: do not use it. The `plate_bond` curves stay the same for all plates until somebody measures them.
+- PEI-coated steel, PETG: 53 N to pull a test part off, glass 55 N, aluminium 33 N (https://www.mdpi.com/2076-3417/14/2/945/html). It does not give the area, so MPa is unknown.
+- ABS on glass and polyimide: the bond is almost zero at 50 °C, and much less than PLA. The authors want 120 °C or more (Spoerk and others, 2018,
+  https://doi.org/10.1080/14658011.2017.1399531; we read only a search summary). So our 0.9 MPa for ABS on a cold plate is probably too high.
+  That matters after the print, not during it.
+- ABS with adhesive: at most 5.3 MPa (PVA, plate 120 °C), and higher with a warmer plate (Hirsch and others, 2025, https://doi.org/10.1002/masy.70120;
+  search summary only). Glue can thus hold more than any value in our files.
+- A large ABS part can also lift the steel plate from the magnets: users report it for the Engineering Plate
+  (https://forum.bambulab.com/t/abs-actually-lifts-engineering-plate-from-bed-ideas/55883). The model has a fixed plate and cannot find this.
+- **SuperTack Pro.** Sellers give it for PLA (plate 40 °C) and PETG (60 °C), and not for TPU, which damages it. It is not for ABS (the user confirmed this).
+  Remove parts at 50 °C if they stick too much. Claim: less than 15% of the adhesion lost after 300 prints (PLA Basic, A1). No value in N or MPa.
+  Bambu Studio had no preset for it when users wrote about it (https://forum.bambulab.com/t/supertack-pro-for-h2d/230257).
+  `config.toml` knows "Supertack Plate", the first version with a plate of 45 and 70 °C. Our model would use the bond of polyimide at 40 °C (0.9 MPa) for it,
+  which is probably too low.
 
 ## Values of the X1C in the code, for step 12 (2026-12-19)
 

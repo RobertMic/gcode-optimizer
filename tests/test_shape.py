@@ -36,6 +36,32 @@ def bar(config=None, length=150, width=10, layers=40):
     return p.text()
 
 
+def block(length, width=30, high=30, speed=60):
+    """A block of ABS of Ramian, Ramian and Dziob, Materials 14 (2021) 7070: plate 90 °C, nozzle 255 °C, 20% infill, open printer.
+    The paper does not give the layer height or the walls: 0.2 mm, two walls, four solid layers and no fan are our assumptions."""
+    p, w, n = faults.Print(ABS), faults.WIDTH, round(high / faults.HEIGHT)
+    p.add('M140 S90', 'M104 S255', 'M106 S0', 'G1 E.8 F1800')
+    x0, y0 = 128 - length / 2, 100
+    for i in range(1, n + 1):
+        z = round(i * faults.HEIGHT, 3)
+        p.layer(z)
+        p.top = z
+        p.add('; OBJECT_ID: 1', f'G1 Z{z + 0.4:.3f} F1200', f'G1 X{x0:.3f} Y{y0:.3f} F30000', f'G1 Z{z:.3f} F1200', f'; LINE_WIDTH: {w}')
+        for k, name in ((1, 'Inner wall'), (0, 'Outer wall')):
+            a, b, c, d = x0 + k * w, y0 + k * w, x0 + length - k * w, y0 + width - k * w
+            p.add(f'; FEATURE: {name}', f'G1 X{a:.3f} Y{b:.3f} F30000', f'G1 F{speed * 60}')
+            p.add(*(f'G1 X{x:.3f} Y{y:.3f} E{e * faults.BEAD:.5f}' for x, y, e in ((c, b, c - a), (c, d, d - b), (a, d, c - a), (a, b, d - b))))
+        solid, along_x = i <= 4 or i > n - 4, i % 2
+        p.add('; FEATURE: ' + ('Solid infill' if solid else 'Sparse infill'))
+        low, high_, side, end = (x0, x0 + length, y0, y0 + width) if along_x else (y0, y0 + width, x0, x0 + length)
+        low, high_, side, end, k = low + 2 * w, high_ - 2 * w, side + 2 * w, end - 2 * w, 0
+        while side < end:
+            go = [f'X{v:.3f} Y{side:.3f}' if along_x else f'X{side:.3f} Y{v:.3f}' for v in (low, high_)][::1 if k % 2 else -1]
+            p.add(f'G1 {go[0]} F30000', f'G1 F{speed * 60}', f'G1 {go[1]} E{(high_ - low) * faults.BEAD:.5f}')
+            side, k = side + (w if solid else w / 0.2), k + 1
+    return p.text()
+
+
 def shape(text, *args):
     return examine(text, None, *HERE, '--voxel', '0.4', *args)[1]['shape']
 
@@ -59,6 +85,13 @@ class Shape(unittest.TestCase):
         self.assertIn(('R7', 'shrinkage_pulls_print_loose'), names(abs_))
         self.assertIn(('R8', 'lifts_from_plate'), names(abs_))
         self.assertGreater(abs_['warp']['loose_mm2'], 0.5 * abs_['warp']['foot_mm2'])
+
+    def test_blocks_of_abs_lift_like_the_measured_blocks(self):
+        """The mean measured lift was 0.86 and 2.78 mm. The calculation stops when half of the foot is loose, so it gives less."""
+        for length, measured in ((30, 0.86), (90, 2.78)):
+            s = shape(block(length), '--chamber', '25', '--without', 'gravity,force')
+            self.assertIn(('R7', 'shrinkage_pulls_print_loose'), names(s))
+            self.assertTrue(0.4 * measured < s['warp']['lift_mm'] < 1.2 * measured, (length, s['warp']))
 
     def test_the_nozzle_finds_plastic_that_moved_up_but_no_check_fails(self):
         code, rep = examine(bar(ABS), None, *HERE, '--voxel', '0.4')

@@ -27,7 +27,9 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - A spoken tape size is rounded ("about 1 cm"). Compare it with a ratio in a photo: distance between two holes divided by
   the hole width does not need a scale. Here the photo showed an error of 2 mm in the spoken sizes.
 - When a hole distance is not sure, make one pin round and one pin flat on its sides. The flat pin still holds the height.
-- Put a gauge in the fit test: a row of pins, each 0.5 mm thicker. The user finds the hole width without a calliper.
+- Put gauge pins in the fit test, each 0.5 mm thicker. The user finds the hole width without a calliper. Make each pin loose,
+  with its own grip: in a row on one bar, the other pins hit the wall and no pin goes in. Check a gauge in use too, with
+  the machine around it, not only its shape.
 
 ## Other ways (read on the web, 2026-12-19; not tried)
 

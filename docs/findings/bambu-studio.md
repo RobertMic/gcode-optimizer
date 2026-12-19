@@ -27,3 +27,6 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - A project puts its plates on a grid: `ceil(sqrt(n))` columns, 1.2 bed widths apart, with the next rows toward -Y. An object is on the plate
   that lists it. A support setting of the object wins over the project's: `enable_support=0` on one object gave no support there. Both proved in CI
   with a project of three plates (2026-12-19).
+- **Two slices of one model are not exactly equal.** On 2026-12-19 three GitHub machines sliced `boarding_pass.3mf` with the same settings:
+  3h44m14s, 3h44m15s and 3h44m18s, with the same quality and strength. The gain of one variant differed by up to 12 s. Do not trust a smaller gain from one slice.
+- A copy from `scripts/anonymize.py` slices the same as its original, within this difference (`boarding_pass.3mf`, the first two times above).

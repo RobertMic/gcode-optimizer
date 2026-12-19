@@ -166,6 +166,8 @@ Done on 2026-12-19: one job for each sample and level, caches for Bambu Studio a
 - A change of `job.yml` can be tried on its branch, but GitHub starts only workflows whose file name is in `main`.
 
 In the spike (2026-12-19) a machine was ready after 33 s. `compare.py` took 9 s for `sign.3mf` and 94 s for `boarding_pass.3mf`.
+Two machines that sliced the same model at the same time got times that differ by up to 12 s of 13,400 s (0.1%), also between two
+variants. Thus a gain of a few seconds in `compare.py` is not a proof. Compare on more than one machine (`--machines 3`).
 The inputs of a run hold 65,535 characters. Half of the models in `projects/` are larger than 300 kB, so the files go through the branch.
 
 ### What others can see
@@ -179,7 +181,7 @@ Look at the model before you send it. If it must stay private, encrypt it.
 ### Encrypted files
 
 This is not set up. Only the user makes the key, one time. An agent never reads it or shows it.
-Step 1 and a job with the real secret are not tried yet. The encryption and `sealed-job.sh` are tried on the Mac with a test key.
+Step 1 and a job with the real secret are not tried yet. Steps 2 to 4 are tried on GitHub with a test key: the public log showed nothing.
 
 1. Make a key in the keychain of the Mac, and give it to GitHub as the secret `JOB_KEY`:
 
@@ -198,7 +200,7 @@ Step 1 and a job with the real secret are not tried yet. The encryption and `sea
    ```
 
    ```bash
-   COPYFILE_DISABLE=1 tar cz -C FOLDER . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:JOB_KEY -out runs/in.enc
+   COPYFILE_DISABLE=1 tar cz --no-xattrs -C FOLDER . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:JOB_KEY -out runs/in.enc
    ```
 
 3. Send it. `.github/sealed-job.sh` decrypts it, runs `run.sh` and encrypts everything that it writes, its log too:

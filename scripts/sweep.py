@@ -9,7 +9,7 @@ Limits always come from --limits (the untouched reference slice), never from the
 import json, os, shutil, subprocess, sys, zipfile, argparse
 from make_print import slicer_result
 
-BAMBU = '/Applications/BambuStudio.app/Contents/MacOS/BambuStudio'
+from bambu import BINARY as BAMBU
 GBENCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'verifier', 'target', 'release', 'gbench')
 
 def make_3mf(src, dst, over):

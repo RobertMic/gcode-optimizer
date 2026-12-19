@@ -6,8 +6,9 @@ every pair, which is too little from a dark to a light filament. Ported from Bam
 Covers the X1C's standard dataset (nozzle_flush_dataset 0) and PLA-like filaments, not support filaments.
 """
 import json, math, os
+import bambu
 
-DATA = '/Applications/BambuStudio.app/Contents/Resources/flush'
+DATA = os.path.join(bambu.RESOURCES, 'flush')
 MAX = 900
 
 

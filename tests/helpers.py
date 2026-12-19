@@ -5,8 +5,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import config  # noqa: E402
 
-BAMBU = os.path.exists('/Applications/BambuStudio.app')
-PROFILES = os.path.isdir('/Applications/BambuStudio.app/Contents/Resources/profiles/BBL')
+import bambu  # noqa: E402
+BAMBU = os.path.exists(bambu.BINARY)
+PROFILES = os.path.isdir(os.path.join(bambu.RESOURCES, 'profiles', 'BBL'))
 
 
 def cfg(**kw):

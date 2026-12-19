@@ -31,11 +31,12 @@ if sys.version_info < (3, 11):      # macOS's own python3 is older
         os.execv(new, [new] + sys.argv)
     sys.exit('needs Python 3.11 or newer')
 import errno, json, os, re, select, socket, ssl, struct, subprocess, sys, time
+import bambu
 
 import config
 import filaments
 
-CA = '/Applications/BambuStudio.app/Contents/Resources/cert/printer.cer'
+CA = os.path.join(bambu.RESOURCES, 'cert/printer.cer')
 CONF = os.path.expanduser('~/Library/Application Support/BambuStudio/BambuStudio.conf')
 PRIVATE = re.compile(r'(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)')
 

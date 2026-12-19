@@ -188,6 +188,7 @@ scripts/
   make_print.py  slice → gopt → gbench check → printable .gcode.3mf (keeps the slicer's order if a check fails)
   represet.py    move a project to other system presets (e.g. 0.2 → 0.4 nozzle), keeping customisations
   purge.py       per-colour purge volumes, as Bambu Studio's Auto-calc computes them
+  bambu.py       where Bambu Studio is (Mac path, or two environment variables)
   bambu_hook.py  the same reordering, run by Bambu Studio itself after "Slice plate"
   look.py        two prints side by side from above, and how much detail is missing
   sweep.py, polysonic.py, calibrate.py   used for the experiments above

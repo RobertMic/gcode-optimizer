@@ -18,7 +18,7 @@ import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, '..', 'verifier', 'target', 'release')
-BAMBU = '/Applications/BambuStudio.app/Contents/MacOS/BambuStudio'
+from bambu import BINARY as BAMBU
 
 
 class Failed(Exception):

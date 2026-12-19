@@ -17,6 +17,7 @@ pub mod planner;
 pub mod png;
 pub mod raster;
 pub mod report;
+pub mod scores;
 
 pub use checks::{check, Checks, Outcome, RefFacts};
 pub use config::{EmbeddedConfig, Limits};
@@ -24,6 +25,7 @@ pub use machine::{interpret, Event, InterpOptions, Move, MoveKind, Program, Sect
 pub use planner::{plan, Model, Thermal, Timing};
 pub use raster::{compare, rasterize, BBox, Equivalence, Grid, RasterOptions, RasterStats};
 pub use report::{analyze, hms, AnalyzeOptions, Analysis, Report};
+pub use scores::{scores, Scores};
 
 /// Limits from a reference file: a `.json` Limits file, or the config block of a G-code file.
 pub fn load_limits(path: &std::path::Path) -> std::io::Result<Limits> {

@@ -149,7 +149,7 @@ pub fn check(text: &str, prog: &Program, timing: &Timing, report: &Report, lim: 
     run.finish(compared)
 }
 
-fn aux_role(role: &str) -> bool {
+pub(crate) fn aux_role(role: &str) -> bool {
     let r = role.to_ascii_lowercase();
     ["support", "brim", "skirt", "prime tower", "raft"].iter().any(|s| r.starts_with(s))
 }

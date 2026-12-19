@@ -294,10 +294,12 @@ fn main() -> ExitCode {
         print_report(&format!("{}", a.file.display()), &cand.report);
         print_checks(&checks);
     }
+    let mut kept = 1.0;
     if let Some(r) = &reference {
         let dt = cand.report.total_s - r.total_s;
         if let (Some(ga), Some(gb)) = (&r.grid, &cand.grid) {
             let eq = compare(ga, gb);
+            kept = eq.model.detail_kept_worst;
             println!(
                 "\ncompare: {} {} ({:+.1}%)   footprint {:.2}%  top colour {:.2}%  height differs on {:.2}%",
                 if dt <= 0.0 { "saves" } else { "ADDS" },
@@ -319,6 +321,15 @@ fn main() -> ExitCode {
             }
             out["compare"] = serde_json::json!({ "reference": a.reference.as_ref().unwrap().display().to_string(), "time_delta_s": dt, "equivalence": eq });
         }
+    }
+    let nozzle = EmbeddedConfig::parse(&text).nums("nozzle_diameter").first().copied().unwrap_or(0.4);
+    if let Some(s) = opts.raster.is_some().then(|| scores(&cand.program, &lim, nozzle, kept)).flatten() {
+        if !a.brief {
+            let (q, t) = (&s.quality, &s.strength);
+            println!("\nquality {:.3}: detail {:.2}, lines {:.2}, finish {:.2}, relief {:.2}, holes {:.1}%", q.score, q.detail, q.lines, q.finish, q.relief, q.holes * 100.0);
+            println!("strength {:.3}: stiffness {:.2}, layer bond {:.2}, weakest layer {:.2} at {:.2} mm", t.score, t.stiffness, t.bond, t.weakest, t.weakest_z);
+        }
+        out["scores"] = serde_json::json!(s);
     }
     if let (Some(p), Some(g)) = (&a.png, &cand.grid) {
         if let Err(e) = g.write_top_png(&lim, p) {

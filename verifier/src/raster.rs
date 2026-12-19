@@ -114,6 +114,34 @@ fn hbin_lo(b: usize) -> f64 {
     10f64.powf(b as f64 / 20.0 - 2.0)
 }
 
+/// Histogram of times. Neighbouring cells often fall in the same bin, so it remembers the last bin and the
+/// times that are certainly in it: `hbin` (a logarithm) runs only for the others. The counts are the same.
+struct Hist {
+    n: [u64; HBINS],
+    /// Per bin, the times that are certainly in it: a little inside its edges, where rounding cannot change the bin.
+    sure: [(f64, f64); HBINS],
+    bin: usize,
+}
+
+impl Hist {
+    fn new() -> Hist {
+        let sure = std::array::from_fn(|b| {
+            let lo = if b == 0 { f64::NEG_INFINITY } else { hbin_lo(b) * (1.0 + 1e-9) };
+            let hi = if b == HBINS - 1 { f64::INFINITY } else { hbin_lo(b + 1) * (1.0 - 1e-9) };
+            (lo, hi)
+        });
+        Hist { n: [0; HBINS], sure, bin: 0 }
+    }
+
+    fn add(&mut self, t: f64) {
+        let (lo, hi) = self.sure[self.bin];
+        if !(t > lo && t < hi) {
+            self.bin = hbin(t);
+        }
+        self.n[self.bin] += 1;
+    }
+}
+
 impl Grid {
     pub fn new(bbox: BBox, cell: f64) -> Grid {
         let nx = ((bbox.x1 - bbox.x0) / cell).ceil().max(1.0) as usize;
@@ -266,7 +294,7 @@ impl Grid {
         t: f64,
         lh: f64,
         st: &mut RasterStats,
-        hist: &mut [u64; HBINS],
+        hist: &mut Hist,
         min_lt: f64,
         below: &mut u64,
     ) {
@@ -306,7 +334,7 @@ impl Grid {
             if z > h + new_level {
                 if h > 0.0 && self.last_t[i] >= 0.0 && z - h <= 1.6 * lh.max(0.02) {
                     let dt = t - self.last_t[i] as f64;
-                    hist[hbin(dt)] += 1;
+                    hist.add(dt);
                     st.reheat_cells += 1;
                     if dt < min_lt {
                         *below += 1;
@@ -364,7 +392,7 @@ impl Grid {
 pub fn rasterize(prog: &Program, timing: &Timing, lim: &Limits, bbox: BBox, o: &RasterOptions) -> (Grid, RasterStats) {
     let mut g = Grid::new(bbox, o.cell);
     let mut st = RasterStats { min_layer_time_s: lim.min_layer_time(0), ..Default::default() };
-    let mut hist = [0u64; HBINS];
+    let mut hist = Hist::new();
     let mut below = 0u64;
     let min_lt = lim.min_layer_time(0);
     let auxiliary: Vec<bool> = prog.roles.iter().map(|role| {
@@ -433,12 +461,12 @@ pub fn rasterize(prog: &Program, timing: &Timing, lim: &Limits, bbox: BBox, o: &
             g.stamp(x, y, z, w, share, m.tool, aux, t0 + dt * f, lh, &mut st, &mut hist, min_lt, &mut below);
         }
     }
-    let total: u64 = hist.iter().sum();
+    let total: u64 = hist.n.iter().sum();
     if total > 0 {
         let pct = |p: f64| -> f64 {
             let target = (total as f64 * p).ceil() as u64;
             let mut acc = 0;
-            for (b, &c) in hist.iter().enumerate() {
+            for (b, &c) in hist.n.iter().enumerate() {
                 acc += c;
                 if acc >= target {
                     return hbin_lo(b);

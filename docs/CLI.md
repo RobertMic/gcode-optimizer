@@ -139,7 +139,7 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |
 | `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
 | `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |
-| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks. Exit 0 fine, 1 a limit is broken, 2 wrong use |
+| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks. `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 fine, 1 a limit is broken, 2 wrong use |
 | `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--dry]` | Reorders. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
 | `python3 tests/run.py [--quick]` or `[NAME]` | All tests, without the sample prints, or only matching samples |
 | `gh workflow run tests.yml --ref BRANCH [-f ref=SHA] [-f only=all\|quick\|NAME]` | The same tests on GitHub, for pushed work; prints the run's link |

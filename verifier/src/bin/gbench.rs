@@ -7,6 +7,7 @@
 //!   --model M         slicer (default) | jd[=SCV] | naive
 //!   --flag NAME=V     firmware flag, e.g. g29_before_print_flag=0 (bed levelling off)
 //!   --ref-cache FILE  keep the drawn reference here and reuse it (same --ref and --cell)
+//!   --save-grid FILE  keep the drawn FILE.gcode here, to use as --ref-cache when it is the --ref (implies --raster)
 //!   --raster          deposition analysis: collisions, re-heating (implied by --ref)
 //!   --cell MM         raster cell size (default 0.1)
 //!   --tip MM          nozzle flat-tip radius for collisions (default 0.4)
@@ -23,6 +24,7 @@ struct Args {
     file: PathBuf,
     reference: Option<PathBuf>,
     ref_cache: Option<PathBuf>,
+    save_grid: Option<PathBuf>,
     limits: Option<PathBuf>,
     model: Model,
     flags: Vec<(String, i32)>,
@@ -40,6 +42,7 @@ fn parse_args() -> Result<Args, String> {
         file: PathBuf::new(),
         reference: None,
         ref_cache: None,
+        save_grid: None,
         limits: None,
         model: Model::Slicer,
         flags: Vec::new(),
@@ -77,6 +80,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--raster" => a.raster = true,
             "--ref-cache" => a.ref_cache = Some(val("--ref-cache")?.into()),
+            "--save-grid" => a.save_grid = Some(val("--save-grid")?.into()),
             "--cell" => a.cell = val("--cell")?.parse().map_err(|_| "bad --cell")?,
             "--tip" => a.tip = val("--tip")?.parse().map_err(|_| "bad --tip")?,
             "--png" => a.png = Some(val("--png")?.into()),
@@ -89,7 +93,7 @@ fn parse_args() -> Result<Args, String> {
         }
     }
     a.file = file.ok_or("no input file")?;
-    if a.reference.is_some() {
+    if a.reference.is_some() || a.save_grid.is_some() {
         a.raster = true;
     }
     Ok(a)
@@ -179,7 +183,7 @@ fn main() -> ExitCode {
             if !e.is_empty() {
                 eprintln!("error: {e}");
             }
-            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(14).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(15).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
             return ExitCode::from(2);
         }
     };
@@ -243,6 +247,12 @@ fn main() -> ExitCode {
         }
     };
     let cand = analyze(&text, &lim, &opts);
+    if let (Some(p), Some(g)) = (&a.save_grid, &cand.grid) {
+        if let Err(e) = g.save(cand.report.total_s, p) {
+            eprintln!("error: {}: {e}", p.display());
+            return ExitCode::from(2);
+        }
+    }
     if let Some(p) = &a.m73 {
         if let Err(e) = std::fs::write(p, rewrite_m73(&text, &cand)) {
             eprintln!("error: {}: {e}", p.display());

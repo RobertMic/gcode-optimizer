@@ -186,6 +186,43 @@ gopt IN.gcode OUT.gcode [options]      reorder a Bambu Studio print so that it n
 Slice with the prime tower off. Exit codes: 0 written, 1 no usable schedule, 2 input not supported, 3 nothing to gain.
 In every case but 0 keep the slicer's own file. Check the result with: gbench OUT.gcode --ref IN.gcode";
 
+/// The path points of one layer's chunks in 1 mm cells. A run holds the points of one chunk in one cell.
+struct Near { x0: i32, y0: i32, w: i32, h: i32, first: Vec<u32>, runs: Vec<Run>, pts: Vec<(f32, f32)> }
+struct Run { chunk: u32, from: u32, to: u32, x0: f32, y0: f32, x1: f32, y1: f32 }
+
+impl Near {
+    fn new<'a>(chunks: impl Iterator<Item = (u32, &'a [(f64, f64)])>) -> Near {
+        let mut p: Vec<(i32, i32, u32, f32, f32)> = vec![];
+        for (c, pts) in chunks { p.extend(pts.iter().map(|&(x, y)| (y.floor() as i32, x.floor() as i32, c, x as f32, y as f32))); }
+        p.sort_by_key(|q| (q.0, q.1));   // stable: inside a cell the chunks and their points keep their order
+        let (y0, y1) = (p.first().map_or(0, |q| q.0), p.last().map_or(-1, |q| q.0));
+        let (x0, x1) = (p.iter().map(|q| q.1).min().unwrap_or(0), p.iter().map(|q| q.1).max().unwrap_or(-1));
+        let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+        let mut first = vec![0u32; (w * h) as usize + 1];
+        let mut runs: Vec<Run> = vec![];
+        let mut last = None;
+        for (i, &(ky, kx, chunk, x, y)) in p.iter().enumerate() {
+            if last != Some((ky, kx, chunk)) {
+                last = Some((ky, kx, chunk));
+                first[((ky - y0) * w + kx - x0) as usize + 1] += 1;
+                runs.push(Run { chunk, from: i as u32, to: i as u32, x0: x, y0: y, x1: x, y1: y });
+            }
+            let r = runs.last_mut().unwrap();
+            r.to += 1;
+            r.x0 = r.x0.min(x); r.x1 = r.x1.max(x); r.y0 = r.y0.min(y); r.y1 = r.y1.max(y);
+        }
+        for k in 1..first.len() { first[k] += first[k - 1]; }
+        Near { x0, y0, w, h, first, runs, pts: p.iter().map(|q| (q.3, q.4)).collect() }
+    }
+
+    fn cell(&self, kx: i32, ky: i32) -> &[Run] {
+        let (x, y) = (kx - self.x0, ky - self.y0);
+        if x < 0 || y < 0 || x >= self.w || y >= self.h { return &[]; }
+        let k = (y * self.w + x) as usize;
+        &self.runs[self.first[k] as usize..self.first[k + 1] as usize]
+    }
+}
+
 struct Args { input: String, output: String, first: Option<usize>, tol: f64, tip: f64, dry: bool, smart_hop: bool, max_rise: f64 }
 
 fn args() -> Args {
@@ -335,13 +372,9 @@ fn main() {
     eprintln!("window: layers {first}..{last_layer}, {nch} chunks, tools {tools:?}, {orig_changes} filament changes in the original");
 
     // ---- dependency graph
-    let cell = 1.0;
-    let mut grid: Vec<HashMap<(i32, i32), Vec<(u32, f32, f32)>>> = (0..=last_layer + 1).map(|_| HashMap::new()).collect();
-    for (c, &e) in chunks.iter().enumerate() {
-        for &(x, y) in &el[e].pts {
-            grid[el[e].layer].entry(((x / cell).floor() as i32, (y / cell).floor() as i32)).or_default().push((c as u32, x as f32, y as f32));
-        }
-    }
+    let mut by_layer: Vec<Vec<u32>> = vec![vec![]; last_layer + 2];
+    for (c, &e) in chunks.iter().enumerate() { by_layer[el[e].layer].push(c as u32); }
+    let mut near: Vec<Option<Near>> = (0..last_layer + 2).map(|_| None).collect();   // made when needed
     let lz: Vec<f64> = { let mut v = vec![0.0; last_layer + 2]; for e in &el { if e.kind == EK::Header { v[e.layer] = e.z; } } v };
     let mut preds: Vec<Vec<u32>> = vec![vec![]; nch];
     let mut sup: Vec<Vec<u32>> = vec![vec![]; nch];   // directly underneath (one layer down)
@@ -352,20 +385,30 @@ fn main() {
         let lb = el[eb].layer;
         for la in first..lb {
             let dz = lz[lb] - lz[la];
-            if dz > a.max_rise + 1e-6 { continue; }   // the max-rise rule already orders these
+            if dz > a.max_rise + 1e-6 { near[la] = None; continue; }   // the max-rise rule already orders these
             let d = if dz > a.tol + 1e-9 { a.tip + 0.3 + (dz - a.tol) } else { 0.4 };
             let d2 = (d * d) as f32;
-            let n = (d / cell).ceil() as i32;
+            let below = la + 1 == lb;
+            let reach = (if below { d.max(0.4) } else { d } + 0.01) as f32;   // a little more, for rounding
+            let grid = near[la].get_or_insert_with(|| Near::new(by_layer[la].iter().map(|&c| (c, &el[chunks[c as usize]].pts[..]))));
+            let n = d.ceil() as i32;
             for &(x, y) in &el[eb].pts {
-                let (kx, ky) = ((x / cell).floor() as i32, (y / cell).floor() as i32);
+                let (kx, ky) = (x.floor() as i32, y.floor() as i32);
+                let (x, y) = (x as f32, y as f32);
                 for dx in -n..=n { for dy in -n..=n {
-                    let Some(v) = grid[la].get(&(kx + dx, ky + dy)) else { continue };
-                    for &(ca, qx, qy) in v {
-                        let (ex, ey) = (qx - x as f32, qy - y as f32);
-                        let r2 = ex * ex + ey * ey;
-                        if la + 1 == lb && r2 < 0.16 && seen_sup[ca as usize] != b as u32 { seen_sup[ca as usize] = b as u32; sup[b].push(ca); }
-                        if seen[ca as usize] == b as u32 { continue; }
-                        if r2 < d2 { seen[ca as usize] = b as u32; preds[b].push(ca); nedges += 1; }
+                    for r in grid.cell(kx + dx, ky + dy) {
+                        let ca = r.chunk as usize;
+                        let mut want = seen[ca] != b as u32;
+                        let mut want_sup = below && seen_sup[ca] != b as u32;
+                        if !want && !want_sup { continue; }
+                        if x < r.x0 - reach || x > r.x1 + reach || y < r.y0 - reach || y > r.y1 + reach { continue; }
+                        for &(qx, qy) in &grid.pts[r.from as usize..r.to as usize] {
+                            let (ex, ey) = (qx - x, qy - y);
+                            let r2 = ex * ex + ey * ey;
+                            if want_sup && r2 < 0.16 { want_sup = false; seen_sup[ca] = b as u32; sup[b].push(r.chunk); }
+                            if want && r2 < d2 { want = false; seen[ca] = b as u32; preds[b].push(r.chunk); nedges += 1; }
+                            if !want && !want_sup { break; }
+                        }
                     }
                 }}
             }

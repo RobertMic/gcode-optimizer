@@ -104,7 +104,8 @@ def tip_for(nozzle):
 
 def reorder(src, work, tip=None, gopt='--smart-hop', log=print):
     """gopt, then every check. Returns (G-code to use, its report, the slicer's report, why not reordered or None)."""
-    base, _ = gbench(src, os.path.join(work, 'base.json'), '--raster')
+    drawn = os.path.join(work, 'base.grid')     # the slicer's print, drawn once: the second gbench compares with it
+    base, _ = gbench(src, os.path.join(work, 'base.json'), '--save-grid', drawn)
     if tip is None:
         nd = re.search(r'^; nozzle_diameter = ([\d.]+)', open(src, errors='replace').read(), re.M)
         tip = tip_for(float(nd.group(1)) if nd else 0.4)
@@ -115,8 +116,10 @@ def reorder(src, work, tip=None, gopt='--smart-hop', log=print):
         return src, base['report'], base['report'], 'the reordering search took too long'
     log(g.stderr.strip())
     if g.returncode != 0:
+        os.remove(drawn)                        # large, and not needed without a second gbench
         return src, base['report'], base['report'], (g.stderr.strip().splitlines() or ['gopt stopped'])[-1]
-    j, text = gbench(opt, js, '--ref', src, '--limits', src, '--tip', str(tip), '--m73', final)
+    j, text = gbench(opt, js, '--ref', src, '--ref-cache', drawn, '--limits', src, '--tip', str(tip), '--m73', final)
+    os.remove(drawn)
     log(text.strip())
     bad = violations(j['report'], base['report'])
     if bad:

@@ -24,6 +24,10 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - A pin that must grip: split it, and make it 0.2 mm thicker than the hole. Check the stand without the pins for overlap, and
   check that the pins do overlap the hole. Not printed yet.
 - A fit test can load the full model script and cut a piece from it. Then both always have the same sizes.
+- A spoken tape size is rounded ("about 1 cm"). Compare it with a ratio in a photo: distance between two holes divided by
+  the hole width does not need a scale. Here the photo showed an error of 2 mm in the spoken sizes.
+- When a hole distance is not sure, make one pin round and one pin flat on its sides. The flat pin still holds the height.
+- Put a gauge in the fit test: a row of pins, each 0.5 mm thicker. The user finds the hole width without a calliper.
 
 ## Other ways (read on the web, 2026-12-19; not tried)
 

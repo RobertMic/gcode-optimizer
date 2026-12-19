@@ -17,3 +17,7 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - MQTT over TLS, port 8883, user `bblp`, password = access code; one `pushall` request. The certificate is checked against Bambu's own. Status works in normal mode.
 - Its Wi-Fi sleeps, so the first connection may fail. It cannot report the plate or the real hot end. Other brands show as plain "PLA".
 - The code is in the keychain and worked on 2026-12-18 (docs/CLI.md).
+
+- 2026-12-19. The status also has temperatures and fans: `chamber_temper`, `bed_temper`, `nozzle_temper`, and the fans from 0 to 15.
+  `big_fan1` is the aux fan and `big_fan2` the chamber fan (our assumption). Idle: chamber 27 °C, plate 23 °C, nozzle 27 °C, fans 0.
+  There is no reading from a print yet.

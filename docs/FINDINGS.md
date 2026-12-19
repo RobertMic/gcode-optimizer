@@ -17,8 +17,15 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   report the real speeds, do not slice candidates that differ only above the limit, and calculate the `finish` part of
   `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
   - `accurate` mode: step 6 (heat, `scripts/simulate.py`) is done. Next is step 7: shrinkage, then gravity, then the force of the nozzle.
+  - `accurate` mode: steps 6 (heat) and 7 (shrinkage, gravity, force of the nozzle) are done. Steps 8 to 12 of the spec are not started.
+    Step 11 sends a candidate model to CI. Step 12 puts the values of the printer in one place.
+  - Print a thin card of about 180 × 65 mm in PLA, and measure if a corner lifts 0.1 mm. `accurate` gives R8 for some of these cards.
+    The limit `LIFT` is an estimate. Change it only with a measurement.
   - Print a 5 mm tower, 30 layers, in PLA. `accurate` says that it stays soft (about 155 °C below the nozzle). The limit needs a real result.
-  - Measure the air temperature in the printer during a print. Now it is an estimate from the plate temperature.
+  - During a print, run `python3 scripts/printer.py` and compare its chamber temperature with `chamber_range_c` of `simulate.py`.
+- `tests/run.py` has a list of test files that a person writes by hand. A new file does not run, here or in CI, and nothing says so: this
+  occurred with `test_shape.py`. Find the files with a pattern (`tests/test_*.py`), so that each new file runs automatically. Keep the
+  classes that slice (`@helpers.ci_only`) out of `--quick`, and add a test that fails if a file does not run.
 - `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
 
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.

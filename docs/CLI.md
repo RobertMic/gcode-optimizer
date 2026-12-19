@@ -184,7 +184,7 @@ A risk is a possible problem. It never becomes a `fail` and never changes the ex
 | R7 print becomes loose | A tall object on a small foot | low |
 | R9 moisture | A filament that was in air of more than 50% humidity. Wet plastic makes a weaker part | medium or low |
 
-R2 and R8 need steps of the `accurate` mode that do not exist yet. Each risk has `risk`, `name`, `count`, `new` and the
+R2 (blobs) does not exist yet. R8 (warping) is only in the `accurate` mode. Each risk has `risk`, `name`, `count`, `new` and the
 first 20 `findings`. A finding has `kind`, `confidence`, `line`, `layer`, `to_layer`, `time_s`, `position`, `model_position`, `object`,
 `filament`, `value`, `limit`, `unit` and `in_reference`: true if the reference has the same problem, false if it does not, null if
 nothing was compared. `new` counts the ones that the reference does not have.
@@ -202,9 +202,9 @@ confidence. `materials` in the JSON shows for each filament the file, the `humid
 ### The `accurate` mode
 
 `python3 scripts/simulate.py FILE [options]` calculates the heat flow in a sliced print (.gcode or .gcode.3mf) with small cubes
-(voxels). It finds small areas that stay too soft. Everything else in the report is the same as without it. It changes no score and
+(voxels). It finds small areas that stay too soft. Then it calculates how the plastic moves. Everything else in the report is the same as without it. It changes no score and
 no exit code. First it shows the estimated run time for each voxel size. Then it uses voxels of 0.2 mm, or the smallest larger ones
-that are fast enough.
+that are fast enough. The estimate is for the heat only: the movement usually adds 2 to 40 s.
 
 | Option | Meaning |
 |---|---|
@@ -212,7 +212,9 @@ that are fast enough.
 | `--here` | A person permits it on this computer, with 2 cores at most. Without it, the mode runs only in CI |
 | `--minutes N` | Time limit. Default: `minutes` in the section `[simulator]` of `config.toml`, or 30 |
 | `--voxel MM` | Voxel size, 0.1 to 0.5 |
-| `--chamber C` | Air temperature in the printer. Default: an estimate from the plate temperature, with a warning |
+| `--chamber C` | Air temperature in the printer. Default: calculated from the plate, the room and the chamber fan, with a warning |
+| `--room C` | Temperature around the printer. Default 23 |
+| `--without STEPS` | Do not calculate `shrinkage`, `gravity` or `force` (with commas between them) |
 | `--plate N` | The plate of a .3mf file |
 | `--ref FILE`, `--rh`, `--effect` | As for `gbench` |
 | `--json FILE` | Writes the full report |
@@ -226,13 +228,25 @@ and core, for the estimate). `--estimate` writes `estimate` to the JSON, `--accu
 | Field of `heat` | Meaning |
 |---|---|
 | `voxel_mm`, `step_s`, `steps`, `work` | How fine the calculation was; `work` in million voxels |
-| `chamber_c`, `chamber_source` | Air temperature, `option` or `assumed` |
+| `chamber_c`, `chamber_range_c`, `chamber_source` | Air temperature: mean, lowest and highest; `option` or `calculated` |
 | `filament`, `data` | The filament with the most plastic. Its heat data is used for all the plastic |
 | `below_mean_c`, `below_hottest_c` | Temperature of the plastic when the next layer goes on it: mean, and the hottest layer |
 | `soft_c` | The limit: the glass temperature or the plate temperature, the higher one, plus 10 °C |
 | `bond` | Time that the bond between two layers stays above the glass temperature: `median_s`, `p10_s`, and the shortest layer. Only a value, not a risk. It is not reliable if the plate is almost as hot as the glass temperature |
 | `risks`, `count` | R3 `soft_layer`, medium confidence. `in_fast`: the `fast` mode found a short layer there too |
 | `only_fast` | Short layers of the `fast` mode that the heat calculation does not confirm (first and last layer) |
+
+`--accurate` also writes `shape`, the movement of the plastic. It is null if the effect `shrinkage` is off for the filament. All its
+risks have low confidence, and they never make a check fail.
+
+| Field of `shape` | Meaning |
+|---|---|
+| `filament`, `without`, `work`, `warnings` | The filament of the data, the steps that were off, million blocks of work |
+| `warp` | Shrinkage of the full part: tension at the plate and bond (MPa), loose area and area on the plate (mm²), `lift_mm`, and `lost_at_mm`: the height of the plastic when more than half of the area was loose. The calculation stops there |
+| `curl` | The worst overhangs: how much the edge goes up, and the limit (half of the layer height) |
+| `sag` | Beads without support: length, temperature and sag |
+| `force` | `hits`: moves that touch plastic that moved up. `most_n`: largest force. `feet`: the side force that each foot holds |
+| `risks`, `count` | R5 `curl`, `sag`; R7 `nozzle_pushes_print_loose`, `shrinkage_pulls_print_loose`; R8 `lifts_from_plate`, `nozzle_hits_moved_plastic`, `toolhead_hits_moved_plastic` |
 
 ## “No route to host” on macOS
 

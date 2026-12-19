@@ -122,3 +122,45 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - Speed: about 730 million voxels for each second and core on the Mac. 0.2 mm is the usual size. 0.1 mm takes about 30 times longer.
 - Limits of the model: all plastic has the heat data of the filament with the most plastic. Flow, shrinkage, the heat of the nozzle itself and the
   real air flow of the fan are not in it.
+
+## Air in the chamber (2026-12-19)
+
+- The G-code controls the chamber fan. Bambu's PLA profiles write `M106 P3 S200` for a plate above 55 °C, `S150` above 50, `S50` above 45,
+  and then `M142 P1 R35 S40`. In the installed Bambu Studio, 22 X1C profiles have M142, 14 have only `M106 P3`, 50 (ABS, PETG, PA and others) have neither.
+- Bambu does not document M142. Users think that the fan starts at R (35 °C) and is at 100% at S (40 °C)
+  (https://forum.bambulab.com/t/m142-p1-r35-s40-gcode-explained-x1c-chamber-fan-behavior/130187). Nobody there tested it.
+- Values that users measured, door closed: plate 55 °C: 35 to 40 °C (https://forum.bambulab.com/t/chamber-temp-for-printing-pla/126221);
+  plate 100: 50 °C; plate 110: 50 to 55 °C (https://forum.bambulab.com/t/best-practices-for-thermal-insulation-maximum-chamber-temperature/3150).
+- Our model: the goal is room + (0.3 · (plate − room) + 7) / (1 + 3 · fan), the time constant is 1200 s / (1 + 3 · fan), the start is the room.
+  We fitted it to these values. Our own printer has not confirmed it.
+- Effect on five local slices: the mean air is 29 to 32 °C (before: 28, constant). No new risk R3.
+- Not in the model: the aux fan, an open door or lid.
+
+## Movement of the plastic, step 7 of the `accurate` mode (2026-12-19)
+
+`verifier/src/solid.rs` is the solver (blocks with 8 corners, elastic). `verifier/src/shape.rs` uses it for shrinkage, gravity and force.
+All its results have low confidence: no print of ours has confirmed them.
+
+- **Shrinkage.** The part is at most 8000 blocks in 24 groups by time. Each group shrinks from the glass temperature. The bond to the plate breaks
+  where the tension is too high. Small blocks calculate the worst overhangs again.
+- **Gravity.** A bead of a bridge is a beam that becomes stiff when it cools. Only real bridges count, not the free edge of an overhang.
+- **Force.** The plastic in the height map goes up by the movement, and then C1 and C2 look again. A hit is a risk, not a `fail` (spec 7.2).
+- The solver agrees with formulas: a bent beam, free shrinkage without stress, the curl of two layers.
+- Data of PLA: Farh and Gribniak, Materials 18 (2025) 4537 (expansion, stiffness and strength by temperature). Bambu's data sheet of PLA Basic V2.0
+  confirms a glass temperature of 60 °C. Its stiffness is higher (2680 MPa in X-Y), but after annealing.
+- **Bond to the plate.** We calculated the cylinder test of Snapp and others (https://par.nsf.gov/servlets/purl/10291472) with our solver. The measured forces
+  give 0.99 MPa at 30 °C, 0.79 at 40, 0.95 at 50, 1.81 at 60, 2.49 at 70 and 1.78 at 80. The files use 0.9 up to 50 °C and 1.8 from 60 to 80 °C.
+  The first value was a hand estimate (0.5 MPa below 60 °C) and did not agree with that test. The plate there was polyimide, not Bambu's PEI.
+- ABS: no measured values found. Expansion and the curves of stiffness and bond are estimates.
+- Five local slices (cards of about 180 × 65 mm, 2.4 mm high, plate 35 °C, voxels of 0.4 mm): lift 0.09 to 0.14 mm. The limit is 0.1 mm, and three of them get R8.
+  Three bridges over sparse infill get R5 (sag 1.0 to 8.0 mm). No move touches plastic that moved up.
+- **Do not raise `LIFT` to remove these findings.** We tried 0.2 mm and put 0.1 mm back, because nothing measured supports 0.2. A measured card can decide it.
+- An ABS bar of 150 × 10 mm on a plate of 55 °C comes loose, as expected. The same bar in PLA stays (lift 0.09 mm).
+- Run time of the movement: 2 to 8 s for the local slices, up to about 40 s when a part comes loose. An exact solve for each column of nodes made it 3 to 6 times faster.
+- Limits of the model: no creep, no permanent bending, support counts as joined to the part, thin walls in large blocks are too stiff.
+  We did not calculate the test part of Farh and Gribniak again (it moved 6.5 mm at its ends).
+
+## Values of the X1C in the code, for step 12 (2026-12-19)
+
+- Python: `scripts/autoprint.py`, `bambu.py`, `config.py`, `filaments.py`, `overhangs.py`, `polysonic.py`, `purge.py`, `represet.py`, `tradeoff.py`.
+- Rust: `verifier/src/config.rs`, `planner.rs`, `heat.rs` (chamber), `checks.rs` (rule for the rods, 33 mm), `bin/gopt.rs` (nozzle height 4.2 mm).

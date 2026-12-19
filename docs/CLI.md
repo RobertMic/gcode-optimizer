@@ -242,7 +242,7 @@ risks have low confidence, and they never make a check fail.
 | Field of `shape` | Meaning |
 |---|---|
 | `filament`, `without`, `work`, `warnings` | The filament of the data, the steps that were off, million blocks of work |
-| `warp` | Shrinkage of the full part: tension at the plate and bond (MPa), loose area and area on the plate (mm²), `lift_mm`, and `lost_at_mm`: the height of the plastic when more than half of the area was loose. The calculation stops there |
+| `warp` | Shrinkage of the full part: tension at the plate and bond (MPa), loose area and area on the plate (mm²), `lift_mm`, and `lost_at_mm`: the height of the plastic when more than half of the area was loose. The calculation stops there, so `lift_mm` is then a lower limit |
 | `curl` | The worst overhangs: how much the edge goes up, and the limit (half of the layer height) |
 | `sag` | Beads without support: length, temperature and sag |
 | `force` | `hits`: moves that touch plastic that moved up. `most_n`: largest force. `feet`: the side force that each foot holds |

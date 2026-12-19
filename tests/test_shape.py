@@ -91,6 +91,7 @@ class Shape(unittest.TestCase):
         for length, measured in ((30, 0.86), (90, 2.78)):
             s = shape(block(length), '--chamber', '25', '--without', 'gravity,force')
             self.assertIn(('R7', 'shrinkage_pulls_print_loose'), names(s))
+            self.assertIsNotNone(s['warp']['lost_at_mm'])
             self.assertTrue(0.4 * measured < s['warp']['lift_mm'] < 1.2 * measured, (length, s['warp']))
 
     def test_the_nozzle_finds_plastic_that_moved_up_but_no_check_fails(self):

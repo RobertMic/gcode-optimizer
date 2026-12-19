@@ -131,9 +131,22 @@ Back to [FINDINGS.md](../FINDINGS.md).
   (https://forum.bambulab.com/t/m142-p1-r35-s40-gcode-explained-x1c-chamber-fan-behavior/130187). Nobody there tested it.
 - Values that users measured, door closed: plate 55 °C: 35 to 40 °C (https://forum.bambulab.com/t/chamber-temp-for-printing-pla/126221);
   plate 100: 50 °C; plate 110: 50 to 55 °C (https://forum.bambulab.com/t/best-practices-for-thermal-insulation-maximum-chamber-temperature/3150).
-- Our model: the goal is room + (0.3 · (plate − room) + 7) / (1 + 3 · fan), the time constant is 1200 s / (1 + 3 · fan), the start is the room.
-  We fitted it to these values. Our own printer has not confirmed it.
-- Effect on five local slices: the mean air is 29 to 32 °C (before: 28, constant). No new risk R3.
+- Our model: the final temperature is room + (0.3 · (plate − room) + 7) / (1 + 3 · fan). We fitted it to these values. The air goes to the mean of this
+  temperature and the temperature of the walls, with a time constant of 600 s / (1 + 3 · fan). The walls and the frame follow in 3600 s. All start at the room temperature.
+- **One print on our printer (2026-12-19).** ABS on the Engineering Plate, plate 90 °C, chamber fan 0, aux fan 40% for the first 4 minutes, 41 minutes. The status each minute
+  (whole degrees):
+
+  | Minute | 0 | 6 | 12 | 18 | 24 | 30 | 39 |
+  |---|---|---|---|---|---|---|---|
+  | Chamber (°C) | 28 | 33 | 36 | 38 | 39 | 40 | 41 |
+
+  The first model had one time constant (1200 s) and gave 45 °C at 30 minutes and 47 °C at the end: up to 6 °C too warm during the print.
+  One time constant cannot fit both this print (it seems to stop at 42 °C) and the users' 50 °C at a plate of 100 °C. A slow second mass, the walls and the frame, can.
+  Now the calculation stays within 1.5 °C of this print, and the final temperatures did not change. `chamber_like_our_print` in `heat.rs` checks it.
+- 28 minutes after the end the chamber was still at 34 °C, with the plate at 43 °C. The model does not calculate the cooling after a print.
+- Uncertain: it is one print. We did not measure the room (we assumed 23 °C) or how warm the walls were at the start. Other times fit almost as well, such as
+  400 s and 3600 s. Nothing here tests the chamber fan or a long print. `--chamber` replaces the calculation.
+- Effect of the first model on five local slices: the mean air is 29 to 32 °C (before: 28, constant). No new risk R3. Not calculated again with the second model.
 - Not in the model: the aux fan, an open door or lid.
 
 ## Movement of the plastic, step 7 of the `accurate` mode (2026-12-19)
@@ -175,6 +188,8 @@ All its results have low confidence: no print of ours has confirmed them.
   Our model uses 0.9 MPa at 90 °C and stops when half of the foot is loose. So it finds the failure, but its lift is too low after that. "No stop" was a
   temporary copy. With 1.8 MPa three of four blocks are within 6%; the 30 mm block is 40% too low. The paper does not give the layer height, the walls or the
   bond. So this is agreement, not proof, and we did not change the bond: 0.9 is the careful value. `tests/test_shape.py` has the blocks of 30 and 90 mm.
+  The stop saves time (a long ABS bar took 37 s), and the print has failed by then. The text report says "at least" for such a lift. The check for hits of the nozzle
+  uses the movement at the stop, so it can miss a hit higher up. But R7 is always there.
   We read the table in a summary of the page.
 - **The plate matters as much as the filament.** In the model, two times the bond gives about half of the lift of a long ABS block.
 - **No public force for Bambu's plates.** We searched and found only statements of sellers and users. Textured PEI "3.5 to 5.0 MPa" for ABS

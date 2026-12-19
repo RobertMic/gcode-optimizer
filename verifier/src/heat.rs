@@ -669,17 +669,21 @@ struct Enclosure {
     from_printer: f64,
     /// The chamber fan at full speed, compared with the plate and the walls together.
     fan_flow: f64,
-    /// Time for 63% of a change (s).
-    time: f64,
+    /// Part of the temperature of the air that follows the walls and the frame. The other part follows the plate.
+    from_walls: f64,
+    /// Time for 63% of a change (s): the air, and the walls with the frame.
+    air_time: f64,
+    walls_time: f64,
 }
 
-/// Bambu Lab X1 Carbon, door and lid closed. The values fit temperatures that users measured (docs/findings/simulator.md):
-/// an estimate.
-const X1C: Enclosure = Enclosure { from_plate: 0.3, from_printer: 7.0, fan_flow: 3.0, time: 1200.0 };
+/// Bambu Lab X1 Carbon, door and lid closed. The final temperatures fit values that users measured. The times fit one print
+/// of ABS on our printer, without the chamber fan (docs/findings/simulator.md): an estimate.
+const X1C: Enclosure = Enclosure { from_plate: 0.3, from_printer: 7.0, fan_flow: 3.0, from_walls: 0.5, air_time: 600.0, walls_time: 3600.0 };
 
 /// The air in the closed printer.
 struct Chamber {
     air: f64,
+    walls: f64,
     room: f64,
     bed: f64,
     time: f64,
@@ -689,7 +693,7 @@ struct Chamber {
 
 impl Chamber {
     fn new(room: f64) -> Chamber {
-        Chamber { air: room, room, bed: room, time: 0.0, fan: 0.0, auto: None }
+        Chamber { air: room, walls: room, room, bed: room, time: 0.0, fan: 0.0, auto: None }
     }
 
     fn fan(&self) -> f64 {
@@ -703,8 +707,10 @@ impl Chamber {
         while time - self.time > 1e-6 {
             let dt = (time - self.time).min(5.0);
             let out = X1C.fan_flow * self.fan();
-            let goal = self.room + (X1C.from_plate * (self.bed - self.room).max(0.0) + X1C.from_printer) / (1.0 + out);
-            self.air += (goal - self.air) * (1.0 - (-dt * (1.0 + out) / X1C.time).exp());
+            let last = self.room + (X1C.from_plate * (self.bed - self.room).max(0.0) + X1C.from_printer) / (1.0 + out);
+            let goal = last + X1C.from_walls * (self.walls - last);
+            self.air += (goal - self.air) * (1.0 - (-dt * (1.0 + out) / X1C.air_time).exp());
+            self.walls += (last - self.walls) * (1.0 - (-dt / X1C.walls_time).exp());
             self.time += dt;
         }
     }
@@ -1121,6 +1127,17 @@ mod tests {
         for (bed, room, auto, measured) in [(55.0, 16.0, true, 35.0), (55.0, 22.0, false, 40.0), (100.0, 22.0, false, 50.0), (110.0, 21.0, false, 55.0)] {
             let t = air(bed, room, auto, 4.0);
             assert!((t - measured).abs() < 5.0, "plate {bed}, room {room}: {t} and not {measured}");
+        }
+    }
+
+    /// Our printer, 2026-12-19: ABS, plate 90 °C, no chamber fan. Minutes and the temperature that the printer reported.
+    #[test]
+    fn chamber_like_our_print() {
+        let mut c = Chamber::new(23.0);
+        (c.air, c.bed) = (28.0, 90.0);
+        for (minutes, measured) in [(6.0, 33.0), (12.0, 36.0), (18.0, 38.0), (24.0, 39.0), (30.0, 40.0), (39.0, 41.0)] {
+            c.go_to(minutes * 60.0);
+            assert!((c.air - measured).abs() < 1.5, "{minutes} min: {} and not {measured}", c.air);
         }
     }
 

@@ -19,5 +19,6 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - The code is in the keychain and worked on 2026-12-18 (docs/CLI.md).
 
 - 2026-12-19. The status also has temperatures and fans: `chamber_temper`, `bed_temper`, `nozzle_temper`, and the fans from 0 to 15.
-  `big_fan1` is the aux fan and `big_fan2` the chamber fan (our assumption). Idle: chamber 27 °C, plate 23 °C, nozzle 27 °C, fans 0.
+  `big_fan1` is the aux fan and `big_fan2` the chamber fan (our assumption).
+  During an ABS print `big_fan1` was at 6 for the first minutes and `big_fan2` stayed 0, which agrees with it. Idle: chamber 27 °C, plate 23 °C, nozzle 27 °C, fans 0.
   There is no reading from a print yet.

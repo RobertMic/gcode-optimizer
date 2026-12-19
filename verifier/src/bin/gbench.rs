@@ -531,7 +531,9 @@ fn shape_part(
     let s = shape(&Input { text, prog: &cand.program, timing: &cand.timing, lim, tip: a.tip, facts, heat, data: &data, without: &without, until }, plan)?;
     println!("movement of the plastic (low confidence){}:", if without.is_empty() { String::new() } else { format!(", without {}", without.join(", ")) });
     if let Some(w) = &s.warp {
-        println!("    plate: tension {:.2} MPa (bond {:.2} MPa), {:.0} of {:.0} mm² loose, lift {:.2} mm", w.plate_tension_mpa, w.plate_bond_mpa, w.loose_mm2, w.foot_mm2, w.lift_mm);
+        println!("    plate: tension {:.2} MPa (bond {:.2} MPa), {:.0} of {:.0} mm² loose, lift {}{:.2} mm{}", w.plate_tension_mpa, w.plate_bond_mpa, w.loose_mm2, w.foot_mm2,
+            if w.lost_at_mm.is_some() { "at least " } else { "" }, w.lift_mm,
+            w.lost_at_mm.map_or(String::new(), |z| format!(" (stopped at a height of {z:.1} mm: the print came loose)")));
     }
     if let Some(c) = s.curl.iter().max_by(|a, b| a.lift_mm.total_cmp(&b.lift_mm)) {
         println!("    overhangs: the edge goes up {:.3} mm at layer {} (limit {:.3} mm)", c.lift_mm, c.layer, c.limit_mm);

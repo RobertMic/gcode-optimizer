@@ -31,6 +31,8 @@ repository; B does not change that. Sources: [limits](https://docs.github.com/en
 - Run 50546968767: an encrypted folder with a test key. The public log had none of its contents. OpenSSL on the Mac and on GitHub work together.
 - Run 50554289928: a job with the real key, encrypted by the user with the key from the keychain, opened with the GitHub secret. Exit 0, 10 s.
   If the key does not exist or leaks, the skill has the steps.
+- Run 50556133329: `./dev job --private` with the real key, a public sample on two machines. An assistant did all of it. The results came back
+  open, and the public log had nothing of the files or the command. `./dev key --replace` is tested only with a stand-in for the keychain.
 - `anonymize.py` on 12 local models: none refused, and all that our reader can read kept their shape. Nothing of them was sent.
 - Two slices of one model differ a little: see [Bambu Studio](bambu-studio.md).
 

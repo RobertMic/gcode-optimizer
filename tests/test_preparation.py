@@ -132,6 +132,27 @@ class TimeoutAndCache(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             make_print.run_slicer([sys.executable, '-c', 'import time; time.sleep(10)'], timeout=0.3)
 
+    def test_run_slicer_stops_it_after_ctrl_c(self):
+        started = []
+        real = subprocess.Popen
+        def popen(*a, **kw):
+            started.append(real(*a, **kw))
+            started[0].communicate = mock.Mock(side_effect=[KeyboardInterrupt, (None, None)])
+            return started[0]
+        with mock.patch.object(make_print.subprocess, 'Popen', popen), self.assertRaises(KeyboardInterrupt):
+            make_print.run_slicer([sys.executable, '-c', 'import time; time.sleep(10)'])
+        self.assertNotEqual(started[0].wait(5), 0)
+
+    def test_cache_prune_keeps_what_is_used_and_small(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ap, 'CACHE', d):
+            names = ['stock_a.gcode', 'stock_b.gcode', 'stock_a.json', 'ref_a.gcode', 'ref_a.gcode.grid', 'share_a.json']
+            for n in names:
+                Path(d, n).touch(); os.utime(Path(d, n), (0, 0))
+            self.assertTrue(ap.cache_hit(os.path.join(d, 'stock_b.gcode')))
+            self.assertFalse(ap.cache_hit(os.path.join(d, 'stock_c.gcode')))
+            ap.cache_prune()
+            self.assertEqual(sorted(os.listdir(d)), ['share_a.json', 'stock_a.json', 'stock_b.gcode'])
+
     def test_slice_project_wraps_timeout_in_failed(self):
         with tempfile.TemporaryDirectory() as d:
             with mock.patch.object(make_print, 'run_slicer', side_effect=subprocess.TimeoutExpired(['bambu'], 0.3)):

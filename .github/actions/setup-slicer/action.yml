@@ -29,8 +29,8 @@ runs:
         mkdir -p "$cache" "$RUNNER_TEMP/bambu"
         if [ ! -f "$img" ]; then
           curl -fsSL --retry 3 -o "$img" "https://github.com/bambulab/BambuStudio/releases/download/${{ inputs.version }}/${{ inputs.image }}"
-          echo "${{ inputs.sha256 }}  $img" | sha256sum -c -
         fi
+        echo "${{ inputs.sha256 }}  $img" | sha256sum -c -
         chmod +x "$img"
         cd "$RUNNER_TEMP/bambu"
         "$img" --appimage-extract > /dev/null

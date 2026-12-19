@@ -122,8 +122,11 @@ class Pipeline(unittest.TestCase):
                     png = os.path.join(look_dir, f'{n}_{level}', 'whole.png') if look_dir else None
                     c = self.check_package(r, png=png)
                     self.assertEqual(c['curr_bed_type'], 'High Temp Plate')
-                    if look_dir and level == 'quality' and path.lower().endswith('.3mf'):
-                        subprocess.run([sys.executable, os.path.join(helpers.ROOT, 'scripts', 'look.py'), path, r['print_file'], '--out', os.path.join(look_dir, f'{n}_compare')], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    if look_dir and level == 'quality':
+                        # look.py cannot draw a plain model, but the project made from it
+                        left = path if ap.open_project(path) else r['project_file']
+                        p = subprocess.run([sys.executable, os.path.join(helpers.ROOT, 'scripts', 'look.py'), left, r['print_file'], '--out', os.path.join(look_dir, f'{n}_compare')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                        self.assertEqual(p.returncode, 0, p.stdout)
                     print(f"  {n:24.24s} {level:9s} {r['estimated']:>7s}  (stock {r['stock']:>7s})  {r['hotend']:g} mm, {r['layer_height']} layers, quality {r['quality_score']}, strength {r['strength_score']}", file=sys.stderr)
             if len(got) == 3:
                 with self.subTest(sample=n, level='compared'):

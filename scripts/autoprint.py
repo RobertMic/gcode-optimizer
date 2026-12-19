@@ -312,6 +312,22 @@ def cache_write(dst, src=None, data=None):
     os.replace(name, dst)
 
 
+def cache_hit(*paths):
+    """True if all of them are there. Marks them as used, see cache_prune."""
+    if not all(os.path.exists(p) for p in paths):
+        return False
+    for p in paths:
+        os.utime(p)
+    return True
+
+
+def cache_prune(days=14):
+    """Remove the G-code and drawings that no run used for so long. They are large; the small results stay."""
+    for p in glob.glob(os.path.join(CACHE, 'stock_*.gcode')) + glob.glob(os.path.join(CACHE, 'ref_*.gcode*')):
+        if time.time() - os.path.getmtime(p) > days * 86400:
+            os.remove(p)
+
+
 class Bench:
     """Slices, reorders, checks and times settings. Results are kept in runs/cache, so trying other sliders is quick."""
 
@@ -354,7 +370,7 @@ class Bench:
         key = cache_key('stock', 1, self.prints[nozzle], self.plate, tip_for(nozzle))
         cg = os.path.join(CACHE, f'stock_{key}.gcode')
         cj = os.path.join(CACHE, f'stock_{key}.json')
-        if os.path.exists(cg) and os.path.exists(cj):
+        if cache_hit(cg, cj):
             with open(cj) as f:
                 self.base[nozzle] = json.load(f)
             self.limits[nozzle] = cg
@@ -379,7 +395,7 @@ class Bench:
         key = cache_key('ref', 1, self.ref_key, self.plate)
         cg = os.path.join(CACHE, f'ref_{key}.gcode')
         cgrid = cg + '.grid'
-        if os.path.exists(cg) and os.path.exists(cgrid):
+        if cache_hit(cg, cgrid):
             self.ref = cg
             return
         ref = self.slice('reference', project, over)
@@ -843,6 +859,7 @@ def run(a, cfg, loaded=None):
     sizes = [h['diameter'] for h in cfg['hotends']]
     fitted = [loaded['hotend']] if loaded['hotend'] else sizes      # nobody said which one is fitted: any will do
     by_size = {h['diameter']: h for h in cfg['hotends']}
+    cache_prune()
     work = tempfile.mkdtemp(prefix='autoprint_')
     # leaves room: Bambu Studio's slicer is itself multi-threaded
     ex = ThreadPoolExecutor(max(1, min(5, (os.cpu_count() or 2) // 2)))

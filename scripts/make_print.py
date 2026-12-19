@@ -18,7 +18,7 @@ import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, '..', 'verifier', 'target', 'release')
-SLICE_TIMEOUT = 300
+SLICE_TIMEOUT = 600
 from bambu import BINARY as BAMBU
 
 
@@ -59,12 +59,14 @@ def slicer_result(outdir, output=None, status=None):
 
 
 def run_slicer(cmd, timeout=SLICE_TIMEOUT, **kw):
-    """Run Bambu Studio with a hard timeout, stopping its whole process group if it hangs."""
-    p = subprocess.Popen(cmd, start_new_session=(os.name != 'nt'), **kw)
+    """Run Bambu Studio with a hard timeout. On Linux a script starts it, so there its whole group is stopped.
+    On the Mac it stays in our own group: Ctrl-C must reach it, also when a worker thread waits for it."""
+    group = sys.platform.startswith('linux')
+    p = subprocess.Popen(cmd, start_new_session=group, **kw)
     try:
         stdout, stderr = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        if os.name != 'nt':
+    except BaseException:       # also Ctrl-C: nothing may go on slicing
+        if group:
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except ProcessLookupError:

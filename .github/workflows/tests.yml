@@ -98,6 +98,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.15'
+      - uses: ./.github/actions/setup-slicer     # nothing is sliced here, but the tests read its presets
+        with:
+          version: ${{ env.BAMBU_VERSION }}
+          image: ${{ env.BAMBU_IMAGE }}
+          sha256: ${{ env.BAMBU_SHA256 }}
       - uses: actions/cache@v6
         with:
           path: |

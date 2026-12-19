@@ -18,7 +18,9 @@ Several sessions work at the same time. The main checkout is the copy the user p
 do not edit code there, switch its branch or commit in it. `projects/`, `prints/`, `runs/` and the user's own edits to
 `config.toml` are only there. Never change the user's values in `config.toml` on a branch.
 
-`./dev` does the steps. `./dev --help` lists all commands. Run it from the main checkout, or from your worktree without NAME.
+Always use `./dev` for these steps, not your own `git worktree`, `git push` or `gh` commands: it has the checks that protect `main`
+and unsaved work. `./dev --help` lists all commands. Run it from the main checkout, or from your worktree without NAME. If `./dev`
+cannot do something you need, extend it and its tests.
 
 1. Start from the main checkout. This makes `.claude/worktrees/NAME` and the branch NAME from the latest `main`, and builds the
    Rust tools. If the app already gave you a worktree, use that one: make the branch, then run `./dev setup`.
@@ -67,7 +69,7 @@ the keychain commands drift from `printer.py`, or something private lands in the
 ## Verify after every change
 
 ```bash
-python3 tests/run.py --quick
+./dev test
 ```
 
 This runs the cheap tests in about half a minute and slices nothing. **Everything that slices runs on GitHub only**, because it makes
@@ -83,7 +85,7 @@ conversation. Never use it because GitHub is slow or a test is hard to debug. Ma
 
 The repository is public: read each new file and each diff before you push, and never commit anything from `projects/`.
 
-After changing Rust, build first: `cd verifier && PATH=/opt/homebrew/opt/rustup/bin:$PATH taskpolicy -b cargo build --release`.
+After changing Rust, build first: `./dev setup`.
 After changing the time model: `python3 scripts/calibrate.py runs/n04 runs/polysonic`.
 
 **Then look at a print**, if the change can alter one. Passing tests and good scores have hidden broken letters before. This slices on

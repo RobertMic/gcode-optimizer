@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.2, draft, 2026-12-18. `gbench` does step 1 of section 15 (the hard checks C1 to C10). Results: [FINDINGS.md](FINDINGS.md).
+Version 0.2, draft, 2026-12-18. `gbench` does steps 1 and 2 of section 15 (the hard checks C1 to C10, and the scores). Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose

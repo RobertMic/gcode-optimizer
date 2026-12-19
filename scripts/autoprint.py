@@ -67,7 +67,6 @@ from xml.sax.saxutils import quoteattr
 
 import config
 import filaments
-import models
 import overhangs
 import printer
 import purge
@@ -288,9 +287,9 @@ def fingerprint(project):
 class Bench:
     """Slices, reorders, checks and times settings. Results are kept in runs/cache, so trying other sliders is quick."""
 
-    def __init__(self, work, shape, plate, colours, keep=(), about=lambda nozzle: {}, body='standard', aids=None):
+    def __init__(self, work, plate, colours, keep=(), about=lambda nozzle: {}, body='standard', aids=None):
         """`about(nozzle)`: what the spools and swaps of this setup add to a score (see tradeoff.Result)."""
-        self.work, self.shape, self.plate, self.colours, self.keep, self.about = work, shape, plate, colours, set(keep), about
+        self.work, self.plate, self.colours, self.keep, self.about = work, plate, colours, set(keep), about
         self.projects, self.prints, self.cfg = {}, {}, {}
         self.body, self.aids = body, aids or {}
         self.limits, self.base, self.ref, self.ref_key = {}, {}, None, ''
@@ -311,14 +310,10 @@ class Bench:
                 s.pop('sparse_infill_pattern', None)
         return {k: v for k, v in s.items() if k not in self.keep and k in c}
 
-    def result(self, p, s, **v):
-        """Scored on what the print really has, which for --keep is the project's own value."""
-        scored = {k: filaments.first(self.cfg[p.nozzle].get(k)) for k in self.keep if k in self.cfg[p.nozzle]}
+    def result(self, p, s, quality, strength, **v):
         if v.get('lost') and p.nozzle not in self.rough:
             v.update(ok=False, why=v['lost'])
-        r = tradeoff.Result(p, settings=dict(scored, **s), **v, **self.about(p.nozzle)).score(self.shape)
-        r.settings = s
-        return r
+        return tradeoff.Result(p, settings=s, **v, **self.about(p.nozzle)).score(quality, strength)
 
     def slice(self, name, project, over):
         d = os.path.join(self.work, name); os.makedirs(d)
@@ -347,7 +342,7 @@ class Bench:
 
     def one(self, p):
         s = self.settings(p)
-        key = hashlib.sha256(json.dumps([4, self.prints[p.nozzle], self.ref_key, s, self.plate], sort_keys=True).encode()).hexdigest()[:32]
+        key = hashlib.sha256(json.dumps([5, self.prints[p.nozzle], self.ref_key, s, self.plate], sort_keys=True).encode()).hexdigest()[:32]
         cached = os.path.join(CACHE, key + '.json')
         if os.path.exists(cached):
             return self.result(p, s, **json.load(open(cached)))
@@ -376,6 +371,7 @@ class Bench:
         elif eq['detail_kept'] < 0.5:
             lost = f"most of the model's detail is lost (only {eq['detail_kept']:.0%} survives)"
         v = {'seconds': round(rep['total_s'], 1), 'kept': round(eq['detail_kept_worst'], 4), 'ok': not why, 'why': why, 'lost': lost,
+             'quality': j['scores']['quality']['score'], 'strength': j['scores']['strength']['score'],
              'extra': {'changes': rep['counts']['filament_changes'], 'regions': eq['detail_regions']}}
         os.makedirs(CACHE, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode='w', dir=CACHE, delete=False) as tmp:
@@ -430,7 +426,7 @@ def open_project(path):
 
 
 def read_model(a, files, name, n0, src, work, warn):
-    """Write the model as a Bambu Studio project to `src`. Returns (its settings, shape, colour per filament (None: the
+    """Write the model as a Bambu Studio project to `src`. Returns (its settings, colour per filament (None: the
     model does not say), types or None).
     Also returns the support scan. n0: the hot end to set up a plain model for."""
     pcfg = open_project(files[0][0]) if len(files) == 1 else None
@@ -445,15 +441,13 @@ def read_model(a, files, name, n0, src, work, warn):
             warn.append(f'the project has {plates} plates; only plate {a.plate} was prepared')
         try:
             parts = read_plain_3mf(src)[0]
-            shape = models.shape(parts)
-        except Exception as e:      # only used for scoring; an unusual file should not stop the print
+        except Exception:           # only for the support scan; an unusual file must not stop the print
             parts = []
-            shape = tradeoff.Shape(); warn.append(f'could not measure the model\'s shape ({type(e).__name__}); scores assume a typical part')
         if not parts or plates > 1 or re.search(r'subtype="(?!normal_part")|key="enable_support"', metadata):
             scan = overhangs.unavailable('multiple plates, object overrides or unsupported geometry')
         else:
             scan = overhangs.scan(parts)
-        return pcfg, shape, [c[:7].upper() for c in pcfg['filament_colour']], pcfg.get('filament_type'), scan
+        return pcfg, [c[:7].upper() for c in pcfg['filament_colour']], pcfg.get('filament_type'), scan
     parts, plain = [], []
     for f, c in files:
         if f.lower().endswith('.stl'):
@@ -469,7 +463,7 @@ def read_model(a, files, name, n0, src, work, warn):
     wanted = [told.get(c[:7].upper()) for c in pcfg['filament_colour']]
     # Use the transformed build coordinates, including the move down to the plate.
     scan = overhangs.scan(read_plain_3mf(src)[0])
-    return pcfg, models.shape(parts), wanted, None, scan
+    return pcfg, wanted, None, scan
 
 
 def wishes(a, cfg, files, own, drawn, used):
@@ -492,8 +486,8 @@ def wishes(a, cfg, files, own, drawn, used):
 class Job:
     """What stays the same whatever is on the printer."""
 
-    def __init__(self, a, cfg, work, src, pcfg, shape, ex, scan):
-        self.a, self.cfg, self.work, self.src, self.pcfg, self.shape, self.ex = a, cfg, work, src, pcfg, shape, ex
+    def __init__(self, a, cfg, work, src, pcfg, ex, scan):
+        self.a, self.cfg, self.work, self.src, self.pcfg, self.ex = a, cfg, work, src, pcfg, ex
         self.n, self.own = len(pcfg['filament_settings_id']), nums(pcfg['nozzle_diameter'])[0]
         self.hotends = {h['diameter']: h for h in cfg['hotends']}
         self.racks, self.as_loaded_s, self.rough = 0, None, set()
@@ -535,7 +529,7 @@ class Rack:
                 aids['brim_type'] = 'outer_only'
                 if 'brim_width' not in job.a.keep:
                     aids['brim_width'] = '5'
-        self.bench = Bench(self.work, job.shape, job.a.plate, len(job.used) - len(self.mapping), job.a.keep, self.about,
+        self.bench = Bench(self.work, job.a.plate, len(job.used) - len(self.mapping), job.a.keep, self.about,
                            job.a.body, aids)
         self.bench.rough = job.rough
 
@@ -750,8 +744,8 @@ def run(a, cfg, loaded=None):
     try:
         # ---- 1. the model as a Bambu Studio project
         src = os.path.join(work, 'source.3mf')
-        pcfg, shape, own, types, scan = read_model(a, files, name, min(sizes, key=lambda d: abs(d - 0.4)), src, work, warn)
-        job = Job(a, cfg, work, src, pcfg, shape, ex, scan)
+        pcfg, own, types, scan = read_model(a, files, name, min(sizes, key=lambda d: abs(d - 0.4)), src, work, warn)
+        job = Job(a, cfg, work, src, pcfg, ex, scan)
         used = job.used
         wanted, drawn = wishes(a, cfg, files, own, [c[:7].upper() for c in pcfg['filament_colour']], used)
         model = swaps.Model([wanted[i] for i in used], [job.share[i] for i in used], [a.material] if a.material else [types[i] for i in used] if types else [], bool(a.material),

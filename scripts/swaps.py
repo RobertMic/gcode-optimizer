@@ -12,7 +12,9 @@ import math, re, shlex
 
 import config
 import filaments
-from tradeoff import BOTHER, COLOUR, clamp
+from tradeoff import BOTHER, COLOUR
+
+clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
 
 TOUGH = 13.8            # impact strength between layers of Bambu PLA Basic in kJ/m2, from its preset: the yardstick
 

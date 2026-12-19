@@ -116,6 +116,22 @@ Give a file directly from Bambu Studio as its own reference: `gbench plate.gcode
 Bambu Studio made is `baseline`, and a collision is still `fail`. `autoprint.py` does not package a file that fails C1 to C6. It
 puts each other failed check in `warnings`.
 
+### The scores of `gbench`
+
+With `--raster` or `--ref`, `gbench` calculates quality and strength from the simulated plastic and puts them under `scores`. It does not
+use the slicer settings. All values go from 0 to 1 and compare prints of the same model only. `autoprint.py` uses them for its search.
+
+| Field | Meaning |
+|---|---|
+| `quality.score` | Detail, layer lines and finish together, multiplied by 1 − `holes` |
+| `quality.detail`, `lines`, `finish` | 1 is best: small shapes that remain, layer lines that nobody sees, slow visible surfaces |
+| `quality.relief` | Part of the surface on which layer lines show |
+| `quality.holes` | Part of the solid areas that has no plastic |
+| `strength.score` | 0.7 · `bond` · `stiffness` + 0.3 · `weakest` |
+| `strength.stiffness`, `stiffness_xyz` | Stiffness against bending, compared with a solid part of the same shape |
+| `strength.bond` | Bond between layers: thick layers are pressed together less |
+| `strength.weakest`, `weakest_z` | Plastic in the weakest layer, and its height |
+
 ## “No route to host” on macOS
 
 Check **System Settings > Privacy & Security > Local Network** for the app running the command

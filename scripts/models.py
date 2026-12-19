@@ -1,9 +1,8 @@
-"""Read STL and 3MF meshes, and describe their shape."""
-import os, re, struct, zipfile
+"""Read STL and 3MF meshes."""
+import re, struct, zipfile
 import xml.etree.ElementTree as ET
 
 from make_print import Failed
-from tradeoff import Shape
 
 CORE = '{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}'
 PROD = '{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}'
@@ -134,27 +133,3 @@ def open_edges(fs):
         for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
             n[(a, b)] = n.get((a, b), 0) + 1
     return sum(1 for (a, b), k in n.items() if n.get((b, a), 0) != k)
-
-
-def shape(parts):
-    """How much of the surface is upright or sloped, and how thick the model is (2 x volume / surface)."""
-    up = slope = total = vol = 0.0
-    for _, _, vs, fs in parts:
-        vol += abs(volume(vs, fs))
-        stride = max(1, len(fs) // 200000)          # a sample is enough for very large meshes
-        for a, b, c in fs[::stride]:
-            p, q, r = vs[a], vs[b], vs[c]
-            u, v = [q[i] - p[i] for i in range(3)], [r[i] - p[i] for i in range(3)]
-            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-            area = sum(x * x for x in n) ** .5 / 2 * stride
-            if not area:
-                continue
-            nz = abs(n[2]) / (2 * area / stride)
-            total += area
-            if nz < 0.05:
-                up += area
-            elif nz < 0.998:
-                slope += area
-    if not total:
-        return Shape()
-    return Shape(up / total, slope / total, max(0.2, 2 * vol / total))

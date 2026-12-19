@@ -1,4 +1,4 @@
-import math, os, shutil, struct, tempfile, unittest, zipfile
+import os, shutil, struct, tempfile, unittest, zipfile
 import helpers
 from helpers import box, write_3mf, write_stl
 import models
@@ -51,25 +51,6 @@ class Files(unittest.TestCase):
     def test_holes_are_noticed(self):
         _, f = box(0, 0, 0, 1, 1, 1)
         self.assertEqual(models.open_edges(f[:-1]), 3)
-
-
-class Shape(unittest.TestCase):
-    def test_slab(self):
-        s = models.shape([('', None, *box(0, 0, 0, 100, 100, 2))])
-        self.assertAlmostEqual(s.upright, 800 / 20800, 3); self.assertEqual(s.sloped, 0); self.assertAlmostEqual(s.thickness, 1.92, 2)
-
-    def test_tower_is_upright(self):
-        self.assertGreater(models.shape([('', None, *box(0, 0, 0, 10, 10, 100))]).upright, 0.94)
-
-    def test_cone_is_sloped(self):
-        n = 48; v = [(10 * math.cos(i * math.tau / n), 10 * math.sin(i * math.tau / n), 0) for i in range(n)] + [(0, 0, 20), (0, 0, 0)]
-        f = [(i, (i + 1) % n, n) for i in range(n)] + [((i + 1) % n, i, n + 1) for i in range(n)]
-        s = models.shape([('', None, v, f)])
-        self.assertGreater(s.sloped, 0.6); self.assertGreater(s.relief, 0.6)
-
-    def test_degenerate_triangles_and_nothing_at_all(self):
-        models.shape([('', None, [(0, 0, 0)] * 3, [(0, 1, 2)])])
-        self.assertGreater(models.shape([]).thickness, 0)
 
 
 if __name__ == '__main__':

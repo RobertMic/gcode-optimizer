@@ -96,6 +96,29 @@ def towers(height, dx, dy, one_by_one):
 
 # ---------------------------------------------------------------- faults in a list of lines
 
+def block(height=HEIGHT, infill=4, speed=6000, size=20, tall=4.8, skin=0.8):
+    """A box with one wall and `infill` mm between the infill lines. Bottom and top are solid for `skin` mm."""
+    p = Print()
+    bead = ((WIDTH - height) * height + math.pi * (height / 2) ** 2) / (math.pi * (1.75 / 2) ** 2)
+    for n in range(1, round(tall / height) + 1):
+        z = n * height
+        solid = z <= skin + 1e-6 or z > tall - skin + 1e-6
+        p.layer(z, height)
+        p.add('; OBJECT_ID: 1', f'G1 Z{z + 0.4:.3f} F1200', 'G1 X100 Y100 F30000', f'G1 Z{z:.3f} F1200', '; FEATURE: Outer wall', f'; LINE_WIDTH: {WIDTH}', f'G1 F{speed}')
+        for x, y in ((size, 0), (size, size), (0, size), (0, 0)):
+            p.add(f'G1 X{100 + x:.3f} Y{100 + y:.3f} E{size * bead:.5f}')
+        step, inside = WIDTH if solid else infill, size - 2 * WIDTH
+        p.add('; FEATURE: ' + ('Top surface' if n == round(tall / height) else 'Internal solid infill' if solid else 'Sparse infill'))
+        at, turn = WIDTH, 0
+        while at <= size - WIDTH + 1e-6:
+            a, b = (WIDTH, size - WIDTH)[::-1 if turn % 2 else 1]
+            first, last = ((a, at), (b, at)) if n % 2 else ((at, a), (at, b))
+            p.add(f'G1 X{100 + first[0]:.3f} Y{100 + first[1]:.3f} F30000', 'G1 F6000', f'G1 X{100 + last[0]:.3f} Y{100 + last[1]:.3f} E{inside * bead:.5f}')
+            at, turn = at + step, turn + 1
+    p.top = tall
+    return p.text()
+
+
 def print_part(lines):
     """First and last line index of the print itself."""
     return next(i for i, l in enumerate(lines) if l.startswith('; MACHINE_START_GCODE_END')), \

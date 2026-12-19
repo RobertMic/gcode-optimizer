@@ -91,5 +91,54 @@ class Faults(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+@unittest.skipUnless(os.path.exists(GBENCH), 'the Rust tools are not built: ./dev setup')
+class Scores(unittest.TestCase):
+    """The scores come from the plastic: a change of the plastic moves the correct score in the correct direction."""
+
+    def scores(self, text):
+        s = examine(text, None, '--raster', '--tip', '0.4')[1]['scores']
+        for part in (s['quality'], s['strength']):
+            for key in ('score', 'detail', 'lines', 'finish', 'holes', 'stiffness', 'bond', 'weakest'):
+                self.assertTrue(0 <= part.get(key, 0) <= 1, f'{key}: {part.get(key)}')
+        return s['quality'], s['strength']
+
+    def test_layer_height(self):
+        (q1, s1), (q2, s2), (q3, s3) = (self.scores(faults.block(height=h)) for h in (0.12, 0.2, 0.28))
+        self.assertTrue(q1['lines'] > q2['lines'] > q3['lines'])
+        self.assertTrue(q1['score'] > q2['score'] > q3['score'])
+        self.assertTrue(s1['bond'] >= s2['bond'] > s3['bond'])
+
+    def test_infill(self):
+        (q1, s1), (q2, s2), (q3, s3) = (self.scores(faults.block(infill=i)) for i in (4, 2, faults.WIDTH))
+        self.assertTrue(s1['stiffness'] < s2['stiffness'] < s3['stiffness'])
+        self.assertTrue(s1['weakest'] < s2['weakest'] < s3['weakest'])
+        self.assertTrue(s1['score'] < s2['score'] < s3['score'])
+        for q in (q2, q3):                                       # nobody sees the infill
+            self.assertAlmostEqual(q['score'], q1['score'], delta=0.01)
+
+    def test_wall_speed(self):
+        (q1, s1), (q2, s2) = (self.scores(faults.block(speed=v)) for v in (2400, 6000))
+        self.assertGreater(q1['score'], q2['score'])
+        self.assertEqual(s1, s2)
+
+    def test_missing_beads(self):
+        """A solid layer without some of its beads has holes and is weaker."""
+        good = faults.block(infill=faults.WIDTH)
+        lines, n, out = good.split('\n'), 0, []
+        solid = False
+        for l in lines:
+            if l.startswith('; FEATURE: '):
+                solid = 'infill' in l.lower()
+            if solid and faults.is_bead(l):
+                n += 1
+                if n % 10 == 0:
+                    l = l.split(' E')[0]
+            out.append(l)
+        (q1, s1), (q2, s2) = self.scores(good), self.scores('\n'.join(out))
+        self.assertGreater(q2['holes'], q1['holes'] + 0.03)
+        self.assertLess(q2['score'], q1['score'])
+        self.assertLess(s2['score'], s1['score'])
+
+
 if __name__ == '__main__':
     unittest.main()

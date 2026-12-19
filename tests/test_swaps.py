@@ -210,8 +210,8 @@ class Worth(unittest.TestCase):
         base = self.R(3600); self.assertIs(T.best([self.R(3600, swaps=1, swap_s=0, against=3600), base], EVEN), base)
 
     def test_wrong_colours_and_weak_layers_cost(self):
-        shape, p = T.Shape(), T.Point(0.4, 0.2, 5, 5); s = dict(T.settings(p, 0.42, 0.45), outer_wall_line_width='0.42', inner_wall_line_width='0.45')
-        r = lambda **k: T.Result(p, 100, settings=s, **k).score(shape)
+        p = T.Point(0.4, 0.2, 5, 5)
+        r = lambda **k: T.Result(p, 100, **k).score(0.6, 0.5)
         for w in (EVEN, T.want("speed"), T.want("strength"), T.want("quality")):
             self.assertLess(T.total(r(colour=0.5), w), T.total(r(), w) - 0.1, 'the model asks for its colours, whatever the sliders say')
         self.assertLess(r(bond=0.8).t, r().t); self.assertEqual(r(bond=0.8).q, r().q)

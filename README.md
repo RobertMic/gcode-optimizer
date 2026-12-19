@@ -185,7 +185,7 @@ scripts/
   printer.py     what is loaded in the printer (one status request over the local network; read-only)
   filaments.py   presets per hot end, colours → slots, merging colours that share a slot
   tradeoff.py    the speed/quality/strength sliders: settings, scores, search
-  models.py      STL/3MF readers and the few shape figures the scores need
+  models.py      STL/3MF readers
   overhangs.py   locate possible overhangs and check the sliced support paths beneath them
   make_print.py  slice → gopt → gbench check → printable .gcode.3mf (keeps the slicer's order if a check fails)
   represet.py    move a project to other system presets (e.g. 0.2 → 0.4 nozzle), keeping customisations

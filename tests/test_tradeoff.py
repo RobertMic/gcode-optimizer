@@ -1,10 +1,51 @@
 import itertools, random, unittest
 import helpers
 import tradeoff as T
-from tradeoff import Point, Shape
+from dataclasses import dataclass
+from tradeoff import Point
 
 LAYERS = {0.2: [0.06, 0.08, 0.1, 0.12, 0.14], 0.4: [0.08, 0.12, 0.16, 0.2, 0.24, 0.28], 0.6: [0.18, 0.24, 0.3, 0.36, 0.42]}
 W = {0.2: 0.22, 0.4: 0.42, 0.6: 0.62}
+
+
+# The scores of a pretend print, from its settings. Real scores come from gbench, which needs a slice (tests/test_faults.py).
+@dataclass
+class Shape:
+    """What matters about the model: share of its surface that is upright or sloped (0 to 1), and its thickness in mm."""
+    upright: float = 0.5
+    sloped: float = 0.0
+    thickness: float = 10.0
+
+    @property
+    def relief(self):
+        return min(1.0, 0.5 * self.upright + self.sloped)
+
+
+clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
+
+
+def quality(p, shape, kept=1.0):
+    """`kept`: share of the model's details (text, edges, small shapes) that survive, against the finest hot end."""
+    detail = clamp((kept - 0.5) / 0.5) ** 1.5 * (1 - 0.15 * (p.nozzle - 0.2) / 0.4)
+    lines = clamp(1 - (p.layer - 0.06) / 0.36)
+    finish = p.finish / T.KNOB
+    w_lines = 0.35 * shape.relief * 2
+    return (0.5 * detail + w_lines * lines + 0.2 * finish) / (0.7 + w_lines)
+
+
+def strength(p, shape, s):
+    """`s`: the settings of the point (walls, shells, infill)."""
+    wall = int(s['wall_loops']) * p.nozzle * 1.08
+    skin = (int(s['top_shell_layers']) + int(s['bottom_shell_layers'])) / 2 * p.layer
+    side = clamp(shape.upright + shape.sloped)
+    shell = wall * side + skin * (1 - side)
+    core = (1 - clamp(2 * shell / max(shape.thickness, 0.1))) ** 3        # bending: the outside carries most of the load
+    solid = float(s['sparse_infill_density'].rstrip('%')) / 100
+    section = 1 - core * (1 - solid ** 1.5)
+    bond = 1 - 0.3 * clamp((p.layer / p.nozzle - 0.4) / 0.35)             # thick layers are pressed together less
+    return section * bond
+
+
 SHAPES = {'flat card': Shape(0.1, 0.0, 2.0), 'box': Shape(0.6, 0.0, 15.0), 'figurine': Shape(0.3, 0.6, 12.0), 'thin cup': Shape(0.9, 0.05, 3.0)}
 
 
@@ -19,7 +60,7 @@ def made(p, shape, detail):
     inside = (wall - min(wall, outer)) + (vol - wall) * float(s['sparse_infill_density'][:-1]) / 100
     sec = 400 + outer / (speed * W[p.nozzle] * p.layer) * 1.3 + inside / min(flow, 250 * W[p.nozzle] * p.layer)
     kept = 1 - detail * (p.nozzle - 0.2) - 0.1 * detail * (p.layer / 0.42)
-    return T.Result(p, sec, kept, settings=s).score(shape)
+    return T.Result(p, sec, kept, settings=s).score(quality(p, shape, kept), strength(p, shape, s))
 
 
 def grid(shape, detail):
@@ -133,18 +174,18 @@ class Scores(unittest.TestCase):
 
     def test_quality(self):
         p, s = Point(0.4, 0.2, 5, 5), SHAPES['figurine']
-        q = T.quality(p, s, 0.9)
-        self.assertGreater(T.quality(p, s, 1.0), q)
-        self.assertGreater(T.quality(Point(0.4, 0.12, 5, 5), s, 0.9), q)
-        self.assertGreater(T.quality(Point(0.4, 0.2, 9, 5), s, 0.9), q)
-        self.assertEqual(T.quality(Point(0.4, 0.2, 5, 9), s, 0.9), q, 'infill does not show')
+        q = quality(p, s, 0.9)
+        self.assertGreater(quality(p, s, 1.0), q)
+        self.assertGreater(quality(Point(0.4, 0.12, 5, 5), s, 0.9), q)
+        self.assertGreater(quality(Point(0.4, 0.2, 9, 5), s, 0.9), q)
+        self.assertEqual(quality(Point(0.4, 0.2, 5, 9), s, 0.9), q, 'infill does not show')
 
     def test_layer_height_hardly_matters_on_a_flat_card(self):
-        d = lambda s: T.quality(Point(0.4, 0.08, 5, 5), s) - T.quality(Point(0.4, 0.28, 5, 5), s)
+        d = lambda s: quality(Point(0.4, 0.08, 5, 5), s) - quality(Point(0.4, 0.28, 5, 5), s)
         self.assertLess(d(SHAPES['flat card']), 0.25 * d(SHAPES['figurine']))
 
     def test_solid_is_strongest_and_thin_parts_need_less(self):
-        t = lambda b, s, h=0.2: T.strength(Point(0.4, h, 5, b), s, T.settings(Point(0.4, h, 5, b), 0.42, 0.45))
+        t = lambda b, s, h=0.2: strength(Point(0.4, h, 5, b), s, T.settings(Point(0.4, h, 5, b), 0.42, 0.45))
         for s in SHAPES.values():
             v = [t(b, s) for b in range(11)]
             self.assertEqual(v, sorted(v))
@@ -213,12 +254,13 @@ class Bumpy(unittest.TestCase):
     LAYERS = {0.4: [0.08, 0.12, 0.16, 0.2, 0.24, 0.28], 0.6: [0.18, 0.24, 0.3, 0.36, 0.42]}
 
     def measure(self, jumps):
-        shape = T.Shape()
+        shape = Shape()
 
         def one(p):
             s = T.settings(p, 0.42, 0.45)
             sec = 900 + 260 / p.layer * (1 + 0.02 * p.finish + 0.02 * p.body) + 150 * jumps[p.nozzle][self.LAYERS[p.nozzle].index(p.layer)]
-            return T.Result(p, sec, 1 - 0.9 * (p.nozzle - 0.2), settings=s).score(shape)
+            kept = 1 - 0.9 * (p.nozzle - 0.2)
+            return T.Result(p, sec, kept, settings=s).score(quality(p, shape, kept), strength(p, shape, s))
         return lambda ps: [one(p) for p in ps]
 
     def test_finds_the_best_height_behind_a_worse_one(self):

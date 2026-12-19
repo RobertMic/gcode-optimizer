@@ -4,15 +4,15 @@ What the sliders mean
   Each print gets three scores, and the sliders say how much each score counts:
       total = speed/100 * S  +  quality/100 * Q  +  strength/100 * T
   S  speed: halving the print time is worth 0.5. Time comes from slicing, reordering and gbench.
-  Q  quality, 0 to 1: detail that survives (compared with the finest hot end), layer lines, surface finish.
-  T  strength, 0 to 1: bending stiffness against a solid part, and how well layers bond.
+  Q  quality, 0 to 1: detail that survives (compared with the finest hot end), layer lines, surface finish, holes.
+  T  strength, 0 to 1: bending stiffness against a solid part, how well layers bond, and the weakest layer.
   The filament counts too: layers that bond less (Bambu's own impact figures) lower T. Wrong colours and the wrong
   kind of plastic cost points whatever the sliders say, because the model asks for them.
   Only the balance between sliders matters: 100/100/100 gives the same print as 50/50/50. Asking for all
   three means a compromise; leaving one low is what lets the other two win.
 
-  Q and T are estimates from geometry and settings, not measurements of printed parts. They are good for
-  ranking settings of one model, not for saying how much load a part holds.
+  gbench calculates Q and T from the plastic that the G-code puts down, not from the slicer settings. They are
+  estimates, not measurements of printed parts. Use them to compare prints of one model, not to calculate a load.
 
 What is tuned
   hot end, layer height, finish (0-10: speed of visible surfaces) and body (0-10: walls, shells, infill).
@@ -99,43 +99,6 @@ def settings(p, lw_outer, lw_inner, max_speed=500, max_accel=20000, preset='stan
 
 # ---------------------------------------------------------------- scores
 
-@dataclass
-class Shape:
-    """What matters about the model: share of its surface that is upright or sloped (0 to 1), and its thickness in mm."""
-    upright: float = 0.5
-    sloped: float = 0.0
-    thickness: float = 10.0
-
-    @property
-    def relief(self):
-        return min(1.0, 0.5 * self.upright + self.sloped)
-
-
-clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
-
-
-def quality(p, shape, kept=1.0):
-    """`kept`: share of the model's details (text, edges, small shapes) that survive, against the finest hot end."""
-    detail = clamp((kept - 0.5) / 0.5) ** 1.5 * (1 - 0.15 * (p.nozzle - 0.2) / 0.4)
-    lines = clamp(1 - (p.layer - 0.06) / 0.36)
-    finish = p.finish / KNOB
-    w_lines = 0.35 * shape.relief * 2
-    return (0.5 * detail + w_lines * lines + 0.2 * finish) / (0.7 + w_lines)
-
-
-def strength(p, shape, s):
-    """`s`: the settings of the point (walls, shells, infill)."""
-    wall = int(s['wall_loops']) * p.nozzle * 1.08
-    skin = (int(s['top_shell_layers']) + int(s['bottom_shell_layers'])) / 2 * p.layer
-    side = clamp(shape.upright + shape.sloped)
-    shell = wall * side + skin * (1 - side)
-    core = (1 - clamp(2 * shell / max(shape.thickness, 0.1))) ** 3        # bending: the outside carries most of the load
-    solid = float(s['sparse_infill_density'].rstrip('%')) / 100
-    section = 1 - core * (1 - solid ** 1.5)
-    bond = 1 - 0.3 * clamp((p.layer / p.nozzle - 0.4) / 0.35)             # thick layers are pressed together less
-    return section * bond
-
-
 def speed(seconds, ref=3600.0):
     return 0.5 * math.log2(ref / seconds)
 
@@ -160,9 +123,9 @@ class Result:
     swap_s: float = 0.0                 # and how long that takes
     against: float = None               # seconds the print takes without swapping anything, if known
 
-    def score(self, shape):
-        self.q = quality(self.point, shape, self.kept)
-        self.t = strength(self.point, shape, self.settings) * self.bond
+    def score(self, quality, strength):
+        """The two scores from gbench. A filament whose layers bond less makes the part weaker."""
+        self.q, self.t = quality, strength * self.bond
         return self
 
 

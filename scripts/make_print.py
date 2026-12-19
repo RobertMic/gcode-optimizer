@@ -14,10 +14,11 @@ Steps
 If gopt has nothing to gain, or any check fails, the slicer's own G-code is packaged instead
 (--strict: stop instead).
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
+import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, '..', 'verifier', 'target', 'release')
+SLICE_TIMEOUT = 300
 from bambu import BINARY as BAMBU
 
 
@@ -57,13 +58,34 @@ def slicer_result(outdir, output=None, status=None):
     return dict(result, return_code=result.get('return_code') or status or -1, error_string=message)
 
 
-def slice_project(project, outdir, plate=1, export=None):
+def run_slicer(cmd, timeout=SLICE_TIMEOUT, **kw):
+    """Run Bambu Studio with a hard timeout, stopping its whole process group if it hangs."""
+    p = subprocess.Popen(cmd, start_new_session=(os.name != 'nt'), **kw)
+    try:
+        stdout, stderr = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name != 'nt':
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            p.kill()
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
+
+
+def slice_project(project, outdir, plate=1, export=None, timeout=SLICE_TIMEOUT):
     """Slice one plate with the Bambu Studio CLI; returns the path of its G-code."""
     cmd = [BAMBU, '--slice', str(plate), '--outputdir', outdir]
     if export:
         cmd += ['--min-save', '--export-3mf', export]
     with open(os.path.join(outdir, 'log.txt'), 'w') as log:
-        run = subprocess.run(cmd + [os.path.abspath(project)], stdout=log, stderr=subprocess.STDOUT)
+        try:
+            run = run_slicer(cmd + [os.path.abspath(project)], timeout=timeout, stdout=log, stderr=subprocess.STDOUT)
+        except subprocess.TimeoutExpired:
+            raise Failed(f'Bambu Studio timed out after {timeout} s (plate {plate})')
     r = slicer_result(outdir, status=run.returncode)
     g = os.path.join(outdir, f'plate_{plate}.gcode')
     if r.get('return_code') != 0 or not os.path.exists(g):

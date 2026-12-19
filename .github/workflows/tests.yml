@@ -26,49 +26,204 @@ env:
   BAMBU_SHA256: d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd
 
 jobs:
-  test:
+  detect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30         # a full run takes about 6;  a slice that hangs has no limit of its own
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.plan.outputs.docs_only }}
+      samples: ${{ steps.plan.outputs.samples }}
+      run_quick: ${{ steps.plan.outputs.run_quick }}
+      run_heavy: ${{ steps.plan.outputs.run_heavy }}
+      run_extra: ${{ steps.plan.outputs.run_extra }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+      - id: plan
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, re, subprocess, sys
+
+          only = (os.environ.get('ONLY') or 'all').strip() or 'all'
+          all_samples = sorted(
+              os.path.basename(p)
+              for ext in ('3mf', 'stl')
+              for p in glob.glob(f'tests/samples/*.{ext}')
+          )
+
+          docs_only = False
+          if only == 'all':
+              filtered = all_samples
+              base = subprocess.run(['git', 'merge-base', 'origin/main', 'HEAD'], capture_output=True, text=True)
+              if base.returncode == 0 and base.stdout.strip():
+                  diff = subprocess.run(['git', 'diff', '--name-only', base.stdout.strip(), 'HEAD'], capture_output=True, text=True)
+                  if diff.returncode == 0:
+                      changed = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+                      if changed and all(
+                          re.fullmatch(r'(README\.md|AGENTS\.md|docs/(?!CLI\.md$).+\.md|\.agents/skills/[^/]+/SKILL\.md)', p)
+                          for p in changed
+                      ):
+                          docs_only = True
+          elif only == 'quick':
+              filtered = []
+          else:
+              filtered = [n for n in all_samples if only in n]
+              if not filtered:
+                  sys.exit(f'no sample matches "{only}"')
+
+          run_quick = only in ('all', 'quick')
+          run_heavy = (not docs_only) and bool(filtered)
+          run_extra = (not docs_only) and (only == 'all')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"docs_only={'true' if docs_only else 'false'}\n")
+              out.write(f"samples={json.dumps(filtered)}\n")
+              out.write(f"run_quick={'true' if run_quick else 'false'}\n")
+              out.write(f"run_heavy={'true' if run_heavy else 'false'}\n")
+              out.write(f"run_extra={'true' if run_extra else 'false'}\n")
+          PY
+
+  quick:
+    needs: detect
+    if: needs.detect.outputs.run_quick == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.15'
-      - name: Install Bambu Studio
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq xvfb libwebkit2gtk-4.1-0 libgl1 libegl1 libglu1-mesa libgstreamer-plugins-base1.0-0 > /dev/null
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o bambu.AppImage "https://github.com/bambulab/BambuStudio/releases/download/$BAMBU_VERSION/$BAMBU_IMAGE"
-          echo "$BAMBU_SHA256  bambu.AppImage" | sha256sum -c -
-          chmod +x bambu.AppImage && ./bambu.AppImage --appimage-extract > /dev/null
-          root="$PWD/squashfs-root"
-          resources="$(dirname "$(find "$root" -type d -path '*resources/profiles' | head -1)")"
-          echo "BAMBU_STUDIO=$root/AppRun" >> "$GITHUB_ENV"
-          echo "BAMBU_RESOURCES=$resources" >> "$GITHUB_ENV"
-          # without these the tests that need Bambu Studio would be skipped, and the run would still pass
-          test -x "$root/AppRun"
-          test -d "$resources/profiles/BBL"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            verifier/target
+          key: verifier-target-${{ runner.os }}-${{ hashFiles('verifier/Cargo.toml', 'verifier/Cargo.lock', 'verifier/src/**') }}
+          restore-keys: verifier-target-${{ runner.os }}-
       - name: Build gbench and gopt
         run: cargo build --release --manifest-path verifier/Cargo.toml
-      - name: Test
-        env:
-          ONLY: ${{ inputs.only }}
+      - name: Quick tests
+        run: python3 tests/run.py --quick
+
+  sample:
+    needs: detect
+    if: needs.detect.outputs.run_heavy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: ${{ fromJson(needs.detect.outputs.samples) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+      - uses: ./.github/actions/setup-slicer
+        with:
+          version: ${{ env.BAMBU_VERSION }}
+          image: ${{ env.BAMBU_IMAGE }}
+          sha256: ${{ env.BAMBU_SHA256 }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            verifier/target/release/gbench
+            verifier/target/release/gopt
+          key: verifier-bins-${{ runner.os }}-${{ hashFiles('verifier/Cargo.toml', 'verifier/Cargo.lock', 'verifier/src/**') }}
+      - name: Build gbench and gopt
         run: |
-          case "${ONLY:-all}" in
-            all) arg= ;;
-            quick) arg=--quick ;;
-            *) arg="$ONLY" ;;
-          esac
-          xvfb-run -a python3 tests/run.py $arg
+          if [ ! -x verifier/target/release/gbench ] || [ ! -x verifier/target/release/gopt ]; then
+            cargo build --release --manifest-path verifier/Cargo.toml
+          fi
+      - name: Sample ${{ matrix.sample }}
+        env:
+          LOOK_ARTIFACT_DIR: ${{ runner.temp }}/look
+        run: xvfb-run -a python3 tests/run.py --suite "sample:${{ matrix.sample }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: look-${{ matrix.sample }}
+          path: ${{ runner.temp }}/look
+          if-no-files-found: ignore
+          retention-days: 7
+
+  extra:
+    needs: detect
+    if: needs.detect.outputs.run_extra == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [odd, algorithms, swapping, look]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+      - uses: ./.github/actions/setup-slicer
+        with:
+          version: ${{ env.BAMBU_VERSION }}
+          image: ${{ env.BAMBU_IMAGE }}
+          sha256: ${{ env.BAMBU_SHA256 }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            verifier/target/release/gbench
+            verifier/target/release/gopt
+          key: verifier-bins-${{ runner.os }}-${{ hashFiles('verifier/Cargo.toml', 'verifier/Cargo.lock', 'verifier/src/**') }}
+      - name: Build gbench and gopt
+        run: |
+          if [ ! -x verifier/target/release/gbench ] || [ ! -x verifier/target/release/gopt ]; then
+            cargo build --release --manifest-path verifier/Cargo.toml
+          fi
+      - name: Suite ${{ matrix.suite }}
+        env:
+          LOOK_ARTIFACT_DIR: ${{ runner.temp }}/look
+        run: xvfb-run -a python3 tests/run.py --suite "${{ matrix.suite }}"
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.suite == 'look'
+        with:
+          name: look-small-letters
+          path: ${{ runner.temp }}/look
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Passes only after a full run. A partial run gets another name, so that it can never count as the gate.
   # always(): a skipped job would count as passed.
   gate:
     name: ${{ (inputs.only || 'all') == 'all' && 'gate' || 'partial run, no gate' }}
-    needs: test
+    needs: [detect, quick, sample, extra]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: test "${{ needs.test.result }}" = success
+      - name: Verify required suites
+        env:
+          DETECT_RESULT: ${{ needs.detect.result }}
+          QUICK_RESULT: ${{ needs.quick.result }}
+          SAMPLE_RESULT: ${{ needs.sample.result }}
+          EXTRA_RESULT: ${{ needs.extra.result }}
+          RUN_QUICK: ${{ needs.detect.outputs.run_quick }}
+          RUN_HEAVY: ${{ needs.detect.outputs.run_heavy }}
+          RUN_EXTRA: ${{ needs.detect.outputs.run_extra }}
+          DOCS_ONLY: ${{ needs.detect.outputs.docs_only }}
+        run: |
+          set -euo pipefail
+          test "$DETECT_RESULT" = success
+          if [ "$RUN_QUICK" != true ] && [ "$RUN_HEAVY" != true ] && [ "$RUN_EXTRA" != true ]; then
+            echo "no test suite was scheduled" >&2
+            exit 1
+          fi
+          if [ "$RUN_QUICK" = true ]; then test "$QUICK_RESULT" = success; fi
+          if [ "$RUN_HEAVY" = true ]; then test "$SAMPLE_RESULT" = success; fi
+          if [ "$RUN_EXTRA" = true ]; then test "$EXTRA_RESULT" = success; fi
+          if [ "$DOCS_ONLY" = true ]; then
+            echo "docs-only change: quick suite passed; heavy slicing suites skipped"
+          fi

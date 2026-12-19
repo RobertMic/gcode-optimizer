@@ -78,7 +78,7 @@ import purge
 import represet
 import swaps
 import tradeoff
-from make_print import BAMBU, BIN, COLLISIONS, Failed, build, failed, gbench, reorder, slice_project, slicer_result, tip_for, violations
+from make_print import BAMBU, BIN, COLLISIONS, SLICE_TIMEOUT, Failed, build, failed, gbench, reorder, run_slicer, slice_project, slicer_result, tip_for, violations
 from models import open_edges, read_plain_3mf, read_stl, volume
 from sweep import make_3mf
 
@@ -134,8 +134,12 @@ def fresh_project(parts, nozzle, dst, title, warn):
         open(os.path.join(work, 'block.stl'), 'wb').write(b'\0' * 80 + struct.pack('<I', 12) + b''.join(
             struct.pack('<12fH', 0, 0, 0, *cv[a], *cv[b], *cv[c], 0) for a, b, c in cf))
         out = os.path.join(work, 'out'); os.makedirs(out)
-        r = subprocess.run([BAMBU, '--load-settings', f'{m};{p}', '--load-filaments', ';'.join([f] * len(cols)), '--ensure-on-bed', '--arrange', '1',
-                            '--export-3mf', 'p.3mf', '--outputdir', out, os.path.join(work, 'block.stl')], capture_output=True, text=True)
+        try:
+            r = run_slicer([BAMBU, '--load-settings', f'{m};{p}', '--load-filaments', ';'.join([f] * len(cols)), '--ensure-on-bed', '--arrange', '1',
+                            '--export-3mf', 'p.3mf', '--outputdir', out, os.path.join(work, 'block.stl')],
+                           timeout=SLICE_TIMEOUT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except subprocess.TimeoutExpired:
+            raise Failed(f'Bambu Studio timed out after {SLICE_TIMEOUT} s while creating the project')
         if not os.path.exists(os.path.join(out, 'p.3mf')):
             msg = slicer_result(out, r.stdout + '\n' + r.stderr, r.returncode).get('error_string') or 'no project generated'
             raise Failed(f'Bambu Studio could not create the project: {msg}')
@@ -289,6 +293,25 @@ def fingerprint(project):
     return h.hexdigest()
 
 
+def cache_key(*parts):
+    """Short stable key for one cached result."""
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def cache_write(dst, src=None, data=None):
+    """Write a cached file or JSON object atomically inside CACHE."""
+    os.makedirs(CACHE, exist_ok=True)
+    mode = 'wb' if src is not None else 'w'
+    with tempfile.NamedTemporaryFile(mode=mode, dir=CACHE, delete=False) as tmp:
+        if src is not None:
+            with open(src, 'rb') as f:
+                shutil.copyfileobj(f, tmp)
+        else:
+            json.dump(data, tmp)
+        name = tmp.name
+    os.replace(name, dst)
+
+
 class Bench:
     """Slices, reorders, checks and times settings. Results are kept in runs/cache, so trying other sliders is quick."""
 
@@ -328,30 +351,50 @@ class Bench:
 
     def prepare(self, nozzle):
         """The hot end's stock settings: their limits are the ones everything else is held to."""
+        key = cache_key('stock', 1, self.prints[nozzle], self.plate, tip_for(nozzle))
+        cg = os.path.join(CACHE, f'stock_{key}.gcode')
+        cj = os.path.join(CACHE, f'stock_{key}.json')
+        if os.path.exists(cg) and os.path.exists(cj):
+            with open(cj) as f:
+                self.base[nozzle] = json.load(f)
+            self.limits[nozzle] = cg
+            return
         name = f'stock_{nozzle:g}'
         try:
             g = self.slice(name, self.projects[nozzle], {})
         except Failed:          # a prime tower that does not fit on the plate is no reason to give up: prints here have none
             name += '_no_tower'
             g = self.slice(name, self.projects[nozzle], {'enable_prime_tower': '0'})
-        self.limits[nozzle] = g
         self.base[nozzle] = gbench(g, os.path.join(self.work, name, 'gbench.json'), '--raster', '--tip', str(tip_for(nozzle)))[0]['report']
+        cache_write(cj, data=self.base[nozzle])
+        cache_write(cg, src=g)
+        self.limits[nozzle] = cg
 
     def reference(self, nozzle, project, over):
         """The look everything is compared with: this hot end, without the prime tower."""
         self.ref_nozzle = nozzle
         # Compare like with like. A brim only on the candidate looks like a changed footprint.
         over = {**over, **self.aids, 'enable_prime_tower': '0'}
-        self.ref = self.slice('reference', project, over)
-        gbench(self.ref, self.ref + '.json', '--ref', self.ref, '--ref-cache', self.ref + '.grid')     # draw it once, for everyone
         self.ref_key = fingerprint(project) + json.dumps(over, sort_keys=True)
+        key = cache_key('ref', 1, self.ref_key, self.plate)
+        cg = os.path.join(CACHE, f'ref_{key}.gcode')
+        cgrid = cg + '.grid'
+        if os.path.exists(cg) and os.path.exists(cgrid):
+            self.ref = cg
+            return
+        ref = self.slice('reference', project, over)
+        gbench(ref, ref + '.json', '--ref', ref, '--ref-cache', ref + '.grid')     # draw it once, for everyone
+        cache_write(cgrid, src=ref + '.grid')
+        cache_write(cg, src=ref)
+        self.ref = cg
 
     def one(self, p):
         s = self.settings(p)
-        key = hashlib.sha256(json.dumps([6, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity], sort_keys=True).encode()).hexdigest()[:32]
+        key = cache_key(6, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity)
         cached = os.path.join(CACHE, key + '.json')
         if os.path.exists(cached):
-            return self.result(p, s, **json.load(open(cached)))
+            with open(cached) as f:
+                return self.result(p, s, **json.load(f))
         name = f'n{p.nozzle:g}_h{p.layer:g}_f{p.finish}_b{p.body}'
         try:
             g = self.slice(name, self.projects[p.nozzle], s)
@@ -379,10 +422,7 @@ class Bench:
         v = {'seconds': round(rep['total_s'], 1), 'kept': round(eq['detail_kept_worst'], 4), 'ok': not why, 'why': why, 'lost': lost,
              'quality': j['scores']['quality']['score'], 'strength': j['scores']['strength']['score'],
              'extra': {'changes': rep['counts']['filament_changes'], 'regions': eq['detail_regions']}}
-        os.makedirs(CACHE, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode='w', dir=CACHE, delete=False) as tmp:
-            json.dump(v, tmp)
-        os.replace(tmp.name, cached)
+        cache_write(cached, data=v)
         shutil.rmtree(d, ignore_errors=True)
         return self.result(p, s, **v)
 
@@ -525,12 +565,19 @@ class Job:
         # which filaments the plate really uses, and how much of each
         self.share = [1 / self.n] * self.n
         if self.n > 1:
-            try:
-                d = os.path.join(work, 'use'); os.makedirs(d)
-                p = os.path.join(d, 'in.3mf'); make_3mf(src, p, {'enable_prime_tower': '0', 'post_process': []})
-                self.share = filament_use(gbench(slice_project(p, d, a.plate), os.path.join(d, 'g.json'))[0]['report'], self.n)
-            except Failed as e:
-                a.warnings.append(f'Assuming all filaments are used because the original slice failed. {e}')
+            key = cache_key('share', 1, fingerprint(src), a.plate, self.n)
+            cached = os.path.join(CACHE, f'share_{key}.json')
+            if os.path.exists(cached):
+                with open(cached) as f:
+                    self.share = json.load(f)['share']
+            else:
+                try:
+                    d = os.path.join(work, 'use'); os.makedirs(d)
+                    p = os.path.join(d, 'in.3mf'); make_3mf(src, p, {'enable_prime_tower': '0', 'post_process': []})
+                    self.share = filament_use(gbench(slice_project(p, d, a.plate), os.path.join(d, 'g.json'))[0]['report'], self.n)
+                    cache_write(cached, data={'share': self.share})
+                except Failed as e:
+                    a.warnings.append(f'Assuming all filaments are used because the original slice failed. {e}')
         self.used = [i for i, s in enumerate(self.share) if s > 0]
 
 
@@ -627,21 +674,36 @@ class Rack:
                 self.why[n] = str(e)
         new = [n for n in new if n in self.heights]
 
+        need_ref = bool(self.heights or new) and not self.bench.ref
+        if need_ref:
+            # the look to compare with: the finest hot end in the inventory. Only drawn, never printed, so the plastic does not matter
+            ref_n = min(self.job.hotends)
+            ref_p = os.path.join(self.work, 'look.3mf')
+            on_hotend(self.src, ref_p, self.pcfg, ref_n, [filaments.find({'slot': '', 'name': 'Generic PLA', 'type': 'PLA', 'filament_id': ''}, ref_n)[0]] * self.job.n, self.colours(), 'High Temp Plate', [])
+            hs = layer_heights(ref_n)
+            ref_over = {} if ref_n == self.job.own else {'layer_height': f'{hs[len(hs) // 2]:g}'}
+
         def stock(n):
             try:
                 self.bench.prepare(n)
             except Failed as e:
                 return str(e)
-        for n, err in zip(new, self.job.ex.map(stock, new)):
+
+        def ref():
+            try:
+                self.bench.reference(ref_n, ref_p, ref_over)
+            except Exception as e:
+                return e
+
+        stock_futs = [(n, self.job.ex.submit(stock, n)) for n in new]
+        ref_fut = self.job.ex.submit(ref) if need_ref else None
+        for n, fut in stock_futs:
+            err = fut.result()
             if err:
                 self.why[n] = err; del self.heights[n]
-        if self.heights and not self.bench.ref:
-            # the look to compare with: the finest hot end in the inventory. Only drawn, never printed, so the plastic does not matter
-            n = min(self.job.hotends)
-            p = os.path.join(self.work, 'look.3mf')
-            on_hotend(self.src, p, self.pcfg, n, [filaments.find({'slot': '', 'name': 'Generic PLA', 'type': 'PLA', 'filament_id': ''}, n)[0]] * self.job.n, self.colours(), 'High Temp Plate', [])
-            hs = layer_heights(n)
-            self.bench.reference(n, p, {} if n == self.job.own else {'layer_height': f'{hs[len(hs) // 2]:g}'})
+        ref_err = ref_fut.result() if ref_fut else None
+        if self.heights and ref_err is not None:
+            raise ref_err
         return [n for n in sizes if n in self.heights]
 
     def search(self, sizes, tries, until, first=None, floor=float('-inf')):

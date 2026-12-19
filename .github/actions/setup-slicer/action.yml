@@ -1,0 +1,43 @@
+name: Setup Bambu Studio
+description: Install dependencies and extract the Bambu Studio AppImage
+inputs:
+  version:
+    required: true
+  image:
+    required: true
+  sha256:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install slicer system libraries
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq xvfb libwebkit2gtk-4.1-0 libgl1 libegl1 libglu1-mesa libgstreamer-plugins-base1.0-0 > /dev/null
+    - name: Cache Bambu Studio AppImage
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/bambu-cache
+        key: bambu-${{ runner.os }}-${{ inputs.sha256 }}
+    - name: Download and extract Bambu Studio
+      shell: bash
+      run: |
+        set -euo pipefail
+        cache="$RUNNER_TEMP/bambu-cache"
+        img="$cache/bambu.AppImage"
+        mkdir -p "$cache" "$RUNNER_TEMP/bambu"
+        if [ ! -f "$img" ]; then
+          curl -fsSL --retry 3 -o "$img" "https://github.com/bambulab/BambuStudio/releases/download/${{ inputs.version }}/${{ inputs.image }}"
+          echo "${{ inputs.sha256 }}  $img" | sha256sum -c -
+        fi
+        chmod +x "$img"
+        cd "$RUNNER_TEMP/bambu"
+        "$img" --appimage-extract > /dev/null
+        root="$PWD/squashfs-root"
+        resources="$(dirname "$(find "$root" -type d -path '*resources/profiles' | head -1)")"
+        echo "BAMBU_STUDIO=$root/AppRun" >> "$GITHUB_ENV"
+        echo "BAMBU_RESOURCES=$resources" >> "$GITHUB_ENV"
+        # without these the tests that need Bambu Studio would be skipped, and the run would still pass
+        test -x "$root/AppRun"
+        test -d "$resources/profiles/BBL"

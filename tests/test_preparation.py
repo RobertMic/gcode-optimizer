@@ -1,8 +1,13 @@
 """Geometry and preset decisions, independent of a real printer."""
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 import helpers
 import autoprint as ap
@@ -120,3 +125,99 @@ class Diagnostics(unittest.TestCase):
             r = make_print.slicer_result(d, '[error] plate too full', 3)
             self.assertEqual(r['return_code'], 3)
             self.assertIn('plate too full', r['error_string'])
+
+
+class TimeoutAndCache(unittest.TestCase):
+    def test_run_slicer_kills_sleeping_process(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            make_print.run_slicer([sys.executable, '-c', 'import time; time.sleep(10)'], timeout=0.3)
+
+    def test_slice_project_wraps_timeout_in_failed(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(make_print, 'run_slicer', side_effect=subprocess.TimeoutExpired(['bambu'], 0.3)):
+                with self.assertRaisesRegex(make_print.Failed, 'timed out'):
+                    make_print.slice_project(os.path.join(d, 'in.3mf'), d, plate=1, timeout=0.3)
+
+    def test_cache_key_and_cache_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = ap.CACHE
+            ap.CACHE = os.path.join(d, 'cache')
+            try:
+                k1 = ap.cache_key('stock', 1, 'fp', 'High Temp Plate', 0.5)
+                k2 = ap.cache_key('stock', 1, 'fp', 'High Temp Plate', 0.5)
+                k3 = ap.cache_key('stock', 1, 'fp2', 'High Temp Plate', 0.5)
+                self.assertEqual(k1, k2)
+                self.assertNotEqual(k1, k3)
+                self.assertEqual(len(k1), 32)
+                jpath = os.path.join(ap.CACHE, 'item.json')
+                ap.cache_write(jpath, data={'total_s': 12.5})
+                self.assertEqual(json.loads(Path(jpath).read_text()), {'total_s': 12.5})
+                src = os.path.join(d, 'src.gcode')
+                Path(src).write_bytes(b'G1 X10 Y20\n')
+                gpath = os.path.join(ap.CACHE, 'item.gcode')
+                ap.cache_write(gpath, src=src)
+                self.assertEqual(Path(gpath).read_bytes(), b'G1 X10 Y20\n')
+            finally:
+                ap.CACHE = old
+
+    def test_bench_prepare_hits_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = ap.CACHE
+            ap.CACHE = os.path.join(d, 'cache')
+            try:
+                proj = os.path.join(d, 'p.3mf')
+                with zipfile.ZipFile(proj, 'w') as z:
+                    z.writestr('Metadata/project_settings.config', '{}')
+                b1 = ap.Bench(os.path.join(d, 'w1'), tradeoff.Shape(), 'High Temp Plate', 1)
+                b1.add(0.4, proj)
+                def fake_slice(p, outdir, plate=1, export=None, timeout=make_print.SLICE_TIMEOUT):
+                    g = os.path.join(outdir, f'plate_{plate}.gcode')
+                    Path(g).write_text('; fake stock gcode\n')
+                    return g
+                with mock.patch.object(ap, 'slice_project', side_effect=fake_slice), \
+                     mock.patch.object(ap, 'gbench', return_value=({'report': {'total_s': 42.0, 'violation_counts': {}}}, '')):
+                    b1.prepare(0.4)
+                b2 = ap.Bench(os.path.join(d, 'w2'), tradeoff.Shape(), 'High Temp Plate', 1)
+                b2.add(0.4, proj)
+                with mock.patch.object(ap, 'slice_project', side_effect=AssertionError('slice_project must not be called on cache hit')), \
+                     mock.patch.object(ap, 'gbench', side_effect=AssertionError('gbench must not be called on cache hit')):
+                    b2.prepare(0.4)
+                self.assertEqual(b2.base[0.4], {'total_s': 42.0, 'violation_counts': {}})
+                self.assertTrue(b2.limits[0.4].startswith(ap.CACHE))
+                self.assertEqual(Path(b2.limits[0.4]).read_text(), '; fake stock gcode\n')
+            finally:
+                ap.CACHE = old
+
+    def test_bench_reference_hits_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = ap.CACHE
+            ap.CACHE = os.path.join(d, 'cache')
+            try:
+                proj = os.path.join(d, 'p.3mf')
+                with zipfile.ZipFile(proj, 'w') as z:
+                    z.writestr('Metadata/project_settings.config', '{}')
+                b1 = ap.Bench(os.path.join(d, 'w1'), tradeoff.Shape(), 'High Temp Plate', 1)
+                def fake_slice(p, outdir, plate=1, export=None, timeout=make_print.SLICE_TIMEOUT):
+                    g = os.path.join(outdir, f'plate_{plate}.gcode')
+                    Path(g).write_text('; fake ref gcode\n')
+                    return g
+                def fake_gbench(gcode, js, *args):
+                    Path(gcode + '.grid').write_bytes(b'GRID')
+                    return {'report': {'total_s': 30.0}}, ''
+                with mock.patch.object(ap, 'slice_project', side_effect=fake_slice), \
+                     mock.patch.object(ap, 'gbench', side_effect=fake_gbench):
+                    b1.reference(0.4, proj, {})
+                b2 = ap.Bench(os.path.join(d, 'w2'), tradeoff.Shape(), 'High Temp Plate', 1)
+                with mock.patch.object(ap, 'slice_project', side_effect=AssertionError('slice_project must not be called on cache hit')), \
+                     mock.patch.object(ap, 'gbench', side_effect=AssertionError('gbench must not be called on cache hit')):
+                    b2.reference(0.4, proj, {})
+                self.assertTrue(b2.ref.startswith(ap.CACHE))
+                self.assertEqual(Path(b2.ref).read_text(), '; fake ref gcode\n')
+                self.assertEqual(Path(b2.ref + '.grid').read_bytes(), b'GRID')
+            finally:
+                ap.CACHE = old
+
+    def test_run_py_rejects_bogus_suite(self):
+        r = subprocess.run([sys.executable, os.path.join(helpers.ROOT, 'tests', 'run.py'), '--suite', 'bogus'],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)

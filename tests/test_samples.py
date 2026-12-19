@@ -3,7 +3,7 @@ Drop a .3mf or .stl in that folder and it is tested too. Nothing here contacts t
 
 SAMPLE=name   only samples whose name contains this
 """
-import contextlib, glob, hashlib, io, json, os, re, shlex, shutil, sys, tempfile, unittest, zipfile
+import contextlib, glob, hashlib, io, json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest, zipfile
 import helpers
 from helpers import loaded, shop, slot
 import autoprint as ap
@@ -42,7 +42,7 @@ class Pipeline(unittest.TestCase):
     def out(self, n):
         return os.path.join(self.dir, n)
 
-    def check_package(self, r, rack=RACK):
+    def check_package(self, r, rack=RACK, png=None):
         """What must be true of anything handed to the user."""
         z = zipfile.ZipFile(r['print_file'])
         g = z.read('Metadata/plate_1.gcode')
@@ -54,7 +54,11 @@ class Pipeline(unittest.TestCase):
         else:       # Bambu's own estimate is left alone; ours should be close (its heating differs by up to a minute)
             self.assertAlmostEqual(shown, r['with_heating_seconds'], delta=60 + 0.02 * shown, msg=f"not reordered: {r['reorder_note']}")
         p = self.out('check.gcode'); open(p, 'wb').write(g)
-        j = gbench(p, self.out('check.json'), '--ref', p, '--raster', '--tip', str(ap.tip_for(r['hotend'])))[0]
+        extra = []
+        if png:
+            os.makedirs(os.path.dirname(png), exist_ok=True)
+            extra = ['--png', png]
+        j = gbench(p, self.out('check.json'), '--ref', p, '--raster', '--tip', str(ap.tip_for(r['hotend'])), *extra)[0]
         rep = j['report']
         self.assertEqual(failed(j), {}, 'no hard check fails')
         self.assertEqual(violations(rep), {})
@@ -109,13 +113,17 @@ class Pipeline(unittest.TestCase):
 
     def test_samples(self):
         self.assertTrue(SAMPLES, 'tests/samples is empty')
+        look_dir = os.environ.get('LOOK_ARTIFACT_DIR')
         for path in SAMPLES:
             n = os.path.splitext(os.path.basename(path))[0]; got = {}
             for level, args in LEVELS.items():
                 with self.subTest(sample=n, level=level):
                     r = got[level] = run(path, *args, out=self.out(f'{n}_{level}'))
-                    c = self.check_package(r)
+                    png = os.path.join(look_dir, f'{n}_{level}', 'whole.png') if look_dir else None
+                    c = self.check_package(r, png=png)
                     self.assertEqual(c['curr_bed_type'], 'High Temp Plate')
+                    if look_dir and level == 'quality' and path.lower().endswith('.3mf'):
+                        subprocess.run([sys.executable, os.path.join(helpers.ROOT, 'scripts', 'look.py'), path, r['print_file'], '--out', os.path.join(look_dir, f'{n}_compare')], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                     print(f"  {n:24.24s} {level:9s} {r['estimated']:>7s}  (stock {r['stock']:>7s})  {r['hotend']:g} mm, {r['layer_height']} layers, quality {r['quality_score']}, strength {r['strength_score']}", file=sys.stderr)
             if len(got) == 3:
                 with self.subTest(sample=n, level='compared'):

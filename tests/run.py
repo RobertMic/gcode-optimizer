@@ -1,10 +1,11 @@
 """Run every test.
 
-usage: python3 tests/run.py --quick    the cheap tests: nothing is sliced, two at a time, at low priority
-       python3 tests/run.py            everything; on GitHub only (docs/CI.md)
-       python3 tests/run.py NAME       only the sample prints whose name contains NAME; on GitHub only
+usage: python3 tests/run.py --quick          the cheap tests: nothing is sliced, two at a time, at low priority
+       python3 tests/run.py                  everything; on GitHub only (docs/CI.md)
+       python3 tests/run.py NAME             only the sample prints whose name contains NAME; on GitHub only
+       python3 tests/run.py --suite SUITE    only one GitHub suite: odd, algorithms, swapping, look, or sample:NAME
 
-Outside GitHub the last two are refused. --yes-the-meat-bag-said-its-ok runs them here anyway. They use all processor
+Outside GitHub the last three are refused. --yes-the-meat-bag-said-its-ok runs them here anyway. They use all processor
 cores for minutes. An assistant may add it only if the user said so in the same conversation.
 """
 import sys
@@ -33,31 +34,59 @@ def main():
     import helpers
     allowed = helpers.HUMAN_OK in args
     args = [a for a in args if a != helpers.HUMAN_OK]
-    if len(args) > 1 or (args and args[0].startswith('-') and args[0] != '--quick'):
+    suite = None
+    if args and args[0] == '--suite':
+        if len(args) != 2:
+            print(__doc__); return 2
+        suite = args[1]
+    elif args and args[0].startswith('--suite='):
+        if len(args) != 1:
+            print(__doc__); return 2
+        suite = args[0].split('=', 1)[1]
+    elif len(args) > 1 or (args and args[0].startswith('-') and args[0] != '--quick'):
         print(__doc__); return 2
-    arg = args[0] if args else ''
+    if suite is not None and suite not in ('odd', 'algorithms', 'swapping', 'look') and not (suite.startswith('sample:') and len(suite) > len('sample:')):
+        print(f'unknown suite "{suite}"\n{__doc__}'); return 2
+    arg = '' if suite is not None else (args[0] if args else '')
     github = bool(os.environ.get('GITHUB_ACTIONS'))
-    if arg != '--quick' and not github and not allowed:
+    if (suite is not None or arg != '--quick') and not github and not allowed:
         print(helpers.REFUSAL); return 2
-    os.environ['CI_ONLY_TESTS'] = 'skip' if arg == '--quick' else 'run'
+    os.environ['CI_ONLY_TESTS'] = 'skip' if (suite is None and arg == '--quick') else 'run'
     import test_samples
     jobs = []
-    if arg != '--quick':      # the longest first, so that the short ones fill the gaps
-        names = [os.path.basename(p) for p in test_samples.SAMPLES if arg in os.path.basename(p)]
-        if not names:
-            print(f'no sample matches "{arg}"'); return 1
-        jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
-    if arg in ('', '--quick'):
-        jobs += [(t, *py(t)) for t in ('test_dev', 'test_tradeoff', 'test_config', 'test_printer', 'test_filaments', 'test_swaps', 'test_models', 'test_preparation', 'test_look', 'test_docs', 'test_faults', 'test_risks', 'test_reorder', 'test_compare', 'test_scores')]
-        path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
-        if shutil.which('cargo', path=path):
-            jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))
+    if suite is not None:
+        if suite == 'odd':
+            jobs.append(('unusual input', *py('test_samples.Odd')))
+        elif suite == 'algorithms':
+            jobs.append(('algorithms on a project', *py('test_compare.Sliced')))
+        elif suite == 'swapping':
+            jobs.append(('swapping parts', *py('test_samples.Swapping')))
+        elif suite == 'look':
+            jobs.append(('small letters', *py('test_look.SmallLetters')))
         else:
-            print('skipped: verifier (Rust), cargo is not installed')
-    if arg == '':
-        jobs.append(('unusual input', *py('test_samples.Odd')))
-        jobs.append(('algorithms on a project', *py('test_compare.Sliced')))
-        jobs.append(('swapping parts', *py('test_samples.Swapping')))
+            target = suite[len('sample:'):]
+            all_names = [os.path.basename(p) for p in test_samples.SAMPLES]
+            names = [target] if target in all_names else [n for n in all_names if target in n]
+            if not names:
+                print(f'no sample matches "{target}"'); return 1
+            jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
+    else:
+        if arg != '--quick':      # the longest first, so that the short ones fill the gaps
+            names = [os.path.basename(p) for p in test_samples.SAMPLES if arg in os.path.basename(p)]
+            if not names:
+                print(f'no sample matches "{arg}"'); return 1
+            jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
+        if arg in ('', '--quick'):
+            jobs += [(t, *py(t)) for t in ('test_dev', 'test_tradeoff', 'test_config', 'test_printer', 'test_filaments', 'test_swaps', 'test_models', 'test_preparation', 'test_look', 'test_docs', 'test_faults', 'test_risks', 'test_reorder', 'test_compare', 'test_scores')]
+            path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
+            if shutil.which('cargo', path=path):
+                jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))
+            else:
+                print('skipped: verifier (Rust), cargo is not installed')
+        if arg == '':
+            jobs.append(('unusual input', *py('test_samples.Odd')))
+            jobs.append(('algorithms on a project', *py('test_compare.Sliced')))
+            jobs.append(('swapping parts', *py('test_samples.Swapping')))
     # on the user's Mac the cheap tests keep to the efficiency cores, so that they do not slow anything down
     low = ['taskpolicy', '-b'] if arg == '--quick' and not github and shutil.which('taskpolicy') else []
 

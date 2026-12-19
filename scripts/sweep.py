@@ -7,7 +7,7 @@ A key "__files" may hold extra files to place in the 3MF (e.g. Metadata/layer_co
 Limits always come from --limits (the untouched reference slice), never from the variant itself.
 """
 import json, os, shutil, subprocess, sys, zipfile, argparse
-from make_print import slicer_result
+from make_print import SLICE_TIMEOUT, run_slicer, slicer_result
 
 from bambu import BINARY as BAMBU
 GBENCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'verifier', 'target', 'release', 'gbench')
@@ -38,7 +38,10 @@ def slice_one(src, outdir, name, over):
     tmf = os.path.join(d, 'in.3mf')
     make_3mf(src, tmf, over)
     with open(os.path.join(d, 'log.txt'), 'w') as log:
-        run = subprocess.run([BAMBU, '--slice', '0', '--outputdir', d, tmf], stdout=log, stderr=subprocess.STDOUT)
+        try:
+            run = run_slicer([BAMBU, '--slice', '0', '--outputdir', d, tmf], timeout=SLICE_TIMEOUT, stdout=log, stderr=subprocess.STDOUT)
+        except subprocess.TimeoutExpired:
+            return d, {'return_code': -1, 'error_string': f'Bambu Studio timed out after {SLICE_TIMEOUT} s'}
     r = slicer_result(d, status=run.returncode)
     return d, r
 

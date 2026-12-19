@@ -73,12 +73,24 @@ class SmallLetters(unittest.TestCase):
         d = tempfile.mkdtemp(prefix='letters_')
         try:
             ref = look.draw(src, d, 'ref', 1)
+            look_dir = os.environ.get('LOOK_ARTIFACT_DIR')
             for n, layer in ((0.4, '0.24'), (0.6, '0.3')):
                 name = filaments.find({'slot': '', 'name': 'Generic PLA', 'type': 'PLA', 'filament_id': ''}, n)[0]
                 p, q = os.path.join(d, f'{n}.3mf'), os.path.join(d, f'{n}_layers.3mf')
                 ap.on_hotend(src, p, cfg, n, [name] * 4, [c[:7] for c in cfg['filament_colour']], 'High Temp Plate', [])
                 ap.make_3mf(p, q, {'layer_height': layer})
-                part = look.missing(ref, look.align(ref, look.draw(q, d, str(n), 1)))[1]
+                img = look.align(ref, look.draw(q, d, str(n), 1))
+                lost, part = look.missing(ref, img)
+                if look_dir:
+                    out = os.path.join(look_dir, f'boarding_pass_0.2_vs_{n:g}')
+                    os.makedirs(out, exist_ok=True)
+                    w, h = max(ref[0], img[0]), max(ref[1], img[1])
+                    a_, b_ = look.crop(ref, 0, 0, w, h), look.crop(img, 0, 0, w, h)
+                    look.write_png(os.path.join(out, 'whole.png'), a_ + [look.GAP * w] * 12 + b_ if w > h else look.beside(a_, b_))
+                    where, _ = look.spots(ref, img, 3, lost=lost)
+                    for i, (x, y) in enumerate(where, 1):
+                        box = (x, y, 200, 200)
+                        look.write_png(os.path.join(out, f'spot_{i}.png'), look.beside(look.enlarge(look.crop(ref, *box), 4), look.enlarge(look.crop(img, *box), 4), 24))
                 self.assertLess(part, 0.003, f'{n} mm')
         finally:
             shutil.rmtree(d)

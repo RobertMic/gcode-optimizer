@@ -88,6 +88,7 @@ The repository is public: read each new file and each diff before you push, and 
 
 After changing Rust, build first: `./dev setup`.
 After changing the time model: `python3 scripts/calibrate.py runs/n04 runs/polysonic`.
+When `tests/test_scores.py` fails, a score became worse. Find the cause first. Write the record again only if the change is correct (docs/CI.md).
 
 **Then look at a print**, if the change can alter one. Passing tests and good scores have hidden broken letters before. This slices on
 the Mac for a minute or more, so ask the user for a good moment.

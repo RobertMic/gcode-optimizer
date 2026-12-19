@@ -3,7 +3,13 @@
 **Add new entries to the right topic file in `docs/findings/`** (and update this index if you add a topic or change `To do next`): what, how you know (measured, read in Bambu's files, seen in the app), the date. Include what did not work. Correct entries that turn out wrong. No names, addresses, serial numbers or codes. Entries are from 2026-12-13 to 2026-12-18 unless dated.
 The first experiments are in README.md; the planned simulator is in docs/SIMULATOR_SPEC.md.
 
-## To do next (2026-12-18)
+## To do next (2026-12-19)
+
+- Simulator: version 1 is complete (steps 1 to 5 of the spec). Not done yet:
+  - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
+  - Print one part with a risk R1 or R5 to see if the limits agree with reality.
+  - Decide if the `accurate` mode (steps 6 to 10) is worth the work.
+- `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
 
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Test plate names and temperature mappings against the installed Bambu slicer. The config parser

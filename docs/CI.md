@@ -57,6 +57,20 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
 - `--yes-the-meat-bag-said-its-ok` runs the expensive tests on the Mac. Only the user decides this. An assistant must not
   add it unless the user said so in the same conversation.
 
+## The record of scores
+
+`tests/test_scores.py` measures small prints before and after `gopt`: the time without the start, the quality and the strength.
+`tests/scores.json` holds the accepted values. The test fails if a value becomes worse by more than 2%. It needs no slicer and
+half a second, so it is one of the cheap tests and runs on the Mac and in CI.
+
+- A better value passes. Write the record again then, so that the next change cannot lose the gain without an error.
+- To write the record again: `python3 tests/test_scores.py --record`. Read the diff, and say in the commit message why the
+  values changed. Do not write it again only to make the test pass.
+- Do not change an algorithm and the record of a worse value in the same commit (rule 13.2 of the spec).
+- The prints are synthetic (`tests/faults.py`). The spec asks for slices in the repository, but real slices are large, and slices
+  of private models must not be there. Real slices of the samples get the hard checks in the full run.
+- Do not name these prints in the instructions for an LLM (rule 13.3 of the spec).
+
 ## What the workflow needs
 
 - Bambu Studio 02.08.02.61 for Ubuntu 24.04, an AppImage. The workflow checks its SHA-256. Use the same version as on the

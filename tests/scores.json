@@ -1,0 +1,110 @@
+{
+ "two parts, two filaments": {
+  "before": {
+   "seconds": 1320.24,
+   "quality": 0.7266,
+   "strength": 0.8936
+  },
+  "after": {
+   "seconds": 278.1,
+   "quality": 0.7266,
+   "strength": 0.8936
+  }
+ },
+ "two near parts": {
+  "before": {
+   "seconds": 1320.17,
+   "quality": 0.7266,
+   "strength": 0.8936
+  },
+  "after": {
+   "seconds": 474.09,
+   "quality": 0.7266,
+   "strength": 0.8936
+  }
+ },
+ "one part, filament changes": {
+  "before": {
+   "seconds": 166.1,
+   "quality": 0.7237,
+   "strength": 0.8626
+  },
+  "after": {
+   "seconds": 166.1,
+   "quality": 0.7237,
+   "strength": 0.8626
+  }
+ },
+ "lifts": {
+  "before": {
+   "seconds": 47.76,
+   "quality": 0.7217,
+   "strength": 0.8674
+  },
+  "after": {
+   "seconds": 47.91,
+   "quality": 0.7225,
+   "strength": 0.8674
+  }
+ },
+ "separate walls": {
+  "before": {
+   "seconds": 73.9,
+   "quality": 0.7026,
+   "strength": 0.8735
+  },
+  "after": {
+   "seconds": 69.3,
+   "quality": 0.7051,
+   "strength": 0.8735
+  }
+ },
+ "two towers": {
+  "before": {
+   "seconds": 30.38,
+   "quality": 0.6934,
+   "strength": 0.8258
+  },
+  "after": {
+   "seconds": 30.38,
+   "quality": 0.6934,
+   "strength": 0.8258
+  }
+ },
+ "solid block": {
+  "before": {
+   "seconds": 122.13,
+   "quality": 0.7694,
+   "strength": 0.4627
+  },
+  "after": {
+   "seconds": 122.13,
+   "quality": 0.7694,
+   "strength": 0.4627
+  }
+ },
+ "block with little infill": {
+  "before": {
+   "seconds": 354.08,
+   "quality": 0.7993,
+   "strength": 0.5676
+  },
+  "after": {
+   "seconds": 354.08,
+   "quality": 0.7993,
+   "strength": 0.5676
+  }
+ },
+ "bridge": {
+  "before": {
+   "seconds": 42.68,
+   "quality": 0.7095,
+   "strength": 0.8631
+  },
+  "after": {
+   "seconds": 42.68,
+   "quality": 0.7095,
+   "strength": 0.8631
+  }
+ }
+}

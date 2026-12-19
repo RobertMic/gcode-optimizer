@@ -84,3 +84,14 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - R6 needs a reference with the same settings for high confidence. Without one it only knows the lowest speed of the profile.
 - Cost with risks and a reference: 1.03 to 1.08 s and 262 MB for 160,000 moves.
 - Not checked: how Bambu Studio labels a brim for R7, and `autoprint.py` with a wet spool on a real slice.
+
+## Record of scores (2026-12-19)
+
+- `tests/test_scores.py` compares nine synthetic prints with `tests/scores.json`. How to update it: [CI.md](../CI.md).
+- Measured: with a `gopt` that does not reorder and does not remove lifts, the test fails for the two prints with two filaments
+  and for the separate walls (time). So the test finds a lost gain.
+- The start section takes 98 s in each print. It hides a change in a short print (30 to 70 s), so the record leaves it out.
+- The limit of 2% is for each value alone. Many small losses in sequence can pass. Read the diff of the record for that.
+- **`--smart-hop` can lose time.** Bambu Studio writes one lift during the travel. If only the second part of the travel needs the
+  lift, `gopt` leaves it out of the first part and then adds a separate vertical move. The print "lifts" became 0.15 s slower for 10
+  travels (measured). The plastic is the same. Possible solution: keep the slicer's lift if a later part of the travel needs it.

@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.2, draft, 2026-12-18. Steps 1 to 4 of section 15 are done: the hard checks, the scores, the risks and the material files (`gbench`), and the comparison of algorithms (`scripts/compare.py`). Results: [FINDINGS.md](FINDINGS.md).
+Version 0.2, draft, 2026-12-18. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Steps 6 to 10 (the `accurate` mode) are not started. Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -384,7 +384,7 @@ We made seven fault files and examined them with `gbench`, without a reference:
 | Private | 2 | 8 GB | Uses the monthly quantity of the account |
 
 - **14.1** CI must use slices that are in the repository. Then Bambu Studio is not necessary in CI.
-- **14.2** A job must stop with an error if a score becomes worse by more than 2%.
+- **14.2** A job must stop with an error if a score becomes worse by more than 2%. Done: `tests/test_scores.py`, with synthetic prints (see 14.1 and [CI.md](CI.md)).
 - **14.3** Before the repository becomes public, remove all personal data. Examine each file that Git will contain. Do not put `projects/`, `prints/` or `runs/` in Git.
 
 **CAUTION:** Do not send a private model to public CI. All persons can see the files and the results of a public repository.

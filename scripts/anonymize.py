@@ -4,7 +4,7 @@
   anonymize.py IN.3mf|IN.stl OUT
 
 What stays: the shape, the place on the plate, the settings and the names of the presets. A person can still know the shape, or read
-letters that are part of it. No program can find this: look at the model, and encrypt the file if you are not sure (docs/CI.md).
+letters that are part of it. No program can find this: look at the model, and encrypt the file if you are not sure (the run-remote-job skill).
 
 Exit: 0 written, 2 nothing is written, as the file still has private text or is of another type.
 """

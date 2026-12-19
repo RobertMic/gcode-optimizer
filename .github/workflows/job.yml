@@ -1,4 +1,4 @@
-# One command on GitHub's machines, started by hand with ./dev job. It is not a test, and `gate` does not know it: docs/CI.md.
+# One command on GitHub's machines, started by hand with ./dev job. It is not a test, and `gate` does not know it: .agents/skills/run-remote-job/SKILL.md.
 # The log, the command and the results are public.
 name: job
 run-name: "job ${{ inputs.id }}"

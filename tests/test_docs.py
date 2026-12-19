@@ -32,7 +32,7 @@ class Docs(unittest.TestCase):
                     self.assertTrue(os.path.exists(os.path.join(helpers.ROOT, os.path.dirname(doc), target)), f'{doc} links to {target}')
 
     def test_all_skills_are_found_by_both_kinds_of_assistant(self):
-        for skill in ('optimize-3d-print', 'develop-gcode-optimizer', 'delegate-work'):
+        for skill in ('optimize-3d-print', 'develop-gcode-optimizer', 'delegate-work', 'run-remote-job'):
             self.assertTrue(os.path.samefile(os.path.join(helpers.ROOT, '.agents', 'skills', skill, 'SKILL.md'), os.path.join(helpers.ROOT, '.claude', 'skills', skill, 'SKILL.md')))
 
     def test_the_keychain_commands_are_the_ones_the_script_prints(self):
@@ -51,6 +51,11 @@ class Docs(unittest.TestCase):
         slicer = [re.findall(r'^  (BAMBU_\w+): (\S+)', read('.github', 'workflows', f), re.M) for f in ('tests.yml', 'job.yml')]
         self.assertEqual(len(slicer[0]), 3)
         self.assertEqual(*slicer)
+
+    def test_the_encryption_in_the_skill_opens_on_github(self):
+        options = re.findall(r'openssl enc (?:-d )?(-aes\S+ -pbkdf2 -iter \d+) (?:-salt )?-pass env:JOB_KEY', read('.agents', 'skills', 'run-remote-job', 'SKILL.md') + read('.github', 'sealed-job.sh'))
+        self.assertEqual(len(options), 3)
+        self.assertEqual(len(set(options)), 1)
 
     def test_each_slicing_class_has_a_job(self):
         """The full run is split into jobs: a class that no job runs would be left out without an error."""

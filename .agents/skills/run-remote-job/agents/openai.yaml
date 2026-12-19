@@ -1,0 +1,3 @@
+interface:
+  display_name: "Run a remote job"
+  short_description: "Run a heavy computation on GitHub's machines, not on this Mac"

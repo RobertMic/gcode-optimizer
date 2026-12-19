@@ -15,6 +15,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.
 - CI ideas are in [CI.md](CI.md).
+- Encrypted remote jobs need a key that only the user can make ([Remote jobs](findings/remote-jobs.md)). Only if a model cannot be anonymized.
 - Optional: the three levels of a sample slice the same stock, reference and filament-share files again (5 of 24
   slicer runs per level). On GitHub each level is its own job, so this would save time only after a change: see CI.md.
 
@@ -26,6 +27,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - [Limits](findings/limits.md) — Machine speeds, flow limits, and nozzle rules.
 - [Printer](findings/printer.md) — Local network hints, MQTT status, and keychain access.
 - [Private data](findings/private-data.md) — Git-ignored folders, sample redaction, and keychain storage.
+- [Remote jobs](findings/remote-jobs.md) — Heavy work on GitHub: options, measurements, and what is not tried.
 - [Simulator](findings/simulator.md) — Hard checks, scores, false alarms, and fault files.
 - [Small details on a wider hot end](findings/small-details.md) — Line widths, minimum bead width, and legibility.
 - [Test time](findings/test-time.md) — Suite timings, tool speedups, and slicer variance.

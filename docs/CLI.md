@@ -228,7 +228,7 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `./dev ci [NAME] [--only quick\|SAMPLE] [--again]` | Pushes the branch and waits for the full suite, or for one part of it. `--again` repeats a run that has a result |
 | `./dev merge [NAME] [--keep]` | Rebases if necessary, waits for the tests, merges into `main`, updates the main checkout and cleans. `--keep` does not clean |
 | `./dev clean NAME`, `./dev update` | Removes a merged worktree and its branch; brings the main checkout to the latest `main`. All `./dev` commands: exit 0 done, 1 stopped (the last line says why), 2 wrong use |
-| `./dev job [NAME] [--send FILE ...] [--machines N] [--minutes N] [--no-wait] -- COMMAND` | Runs a command on GitHub's machines and gets its results into `runs/jobs/`. Not a test. Everything is public: docs/CI.md |
+| `./dev job [NAME] [--send FILE ...] [--machines N] [--minutes N] [--no-wait] -- COMMAND` | Runs a command on GitHub's machines and gets its results into `runs/jobs/`. Not a test. Everything is public: `.agents/skills/run-remote-job/SKILL.md` |
 | `./dev job --get RUN` | Waits for a job that is started, gets its results and removes its branch |
 | `scripts/anonymize.py IN.3mf\|IN.stl OUT` | A copy of a model without names, texts, pictures and dates. `./dev job --send` does this by itself |
 | `gh workflow run tests.yml --ref BRANCH [-f only=all\|quick\|NAME]` | The tests on GitHub, by hand. A push starts them by itself (docs/CI.md) |

@@ -20,6 +20,9 @@ work happens on this Mac.
 To save usage when you change the tool, assistants follow `.agents/skills/delegate-work/SKILL.md`: an expensive
 model plans, a cheaper one carries out the plan.
 
+For a computation that makes the Mac slow, assistants follow `.agents/skills/run-remote-job/SKILL.md`: `./dev job` runs it on GitHub.
+All that goes there is public, so models go without names, or encrypted.
+
 ## What matters to you
 
 Three sliders, 0 to 100: `--speed`, `--quality`, `--strength`. Defaults are in `config.toml`.

@@ -118,6 +118,7 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 | c770588 | one per sample and level | 152 s | 124 s | 21 min |
 | 1f2f887 | one per sample and level | 177 s | 143 s | 21 min |
 
+- Later full runs with 14 test jobs: 205 s, 193 s and 193 s.
 - In both runs with the split by level, the 13 test jobs started 11 to 12 s after the run was made, so no job waited for a machine.
 - The free plan gives 20 Linux jobs at the same time, and one run uses up to 14 (since `Sliced` has its own job). Two branches at once can wait.
 - The split by level uses about 50% more machine time. One cause: each job installs the slicer (18 to 30 s).
@@ -143,87 +144,8 @@ Done on 2026-12-19: one job for each sample and level, caches for Bambu Studio a
 
 ## Jobs that are not tests
 
-`./dev job` runs one command on GitHub's machines and gets the results. Use it for a computation that makes the Mac slow.
+`./dev job` runs one command on GitHub with `.github/workflows/job.yml`. A push does not start it, `job/` branches start no tests, and `gate`
+does not know it. It uses at most 6 of the 20 jobs that can run at the same time, as a run of the tests needs 14.
 
-```bash
-./dev job -- 'python3 scripts/compare.py tests/samples/sign.3mf --record "$OUT/record.jsonl"'
-```
-
-```bash
-./dev job --send projects/MODEL.3mf --machines 4 --minutes 120 -- 'python3 my_script.py "$IN/1.3mf" --part "$MACHINE" --out "$OUT"'
-```
-
-- It sends the last commit of your worktree (or of the main checkout) to a branch `job/ID`, starts `.github/workflows/job.yml` there,
-  waits, gets the results and removes the branch. It names the files that are not committed and thus not sent.
-- It is not a part of the tests: a push does not start it, `job/` branches start no tests, and `gate` does not know it.
-- The command gets `$IN` (the files of `--send`, named `1.3mf`, `2.stl`, ...), `$OUT`, `$MACHINE` (from 0) and `$MACHINES`. Bambu Studio,
-  `gbench` and `gopt` are ready. Use `$MACHINE` to give each machine its part of the work.
-- Results: `runs/jobs/ID/out-MACHINE/` in the main checkout, with `log.txt` and `job.json` (exit code, seconds). GitHub keeps them for 7 days.
-- A command that fails does not stop the other machines. `./dev job` then ends with 1, after it got all results.
-- For a long job use `--no-wait`, and `./dev job --get RUN` later.
-- Limits: 4 processors and 16 GB for each machine, 6 machines at the same time (so that the tests do not wait), 350 minutes.
-  It is free, as the repository is public. GitHub's terms permit only work that belongs to the project.
-- A change of `job.yml` can be tried on its branch, but GitHub starts only workflows whose file name is in `main`.
-
-In the spike (2026-12-19) a machine was ready after 33 s. `compare.py` took 9 s for `sign.3mf` and 94 s for `boarding_pass.3mf`.
-Two machines that sliced the same model at the same time got times that differ by up to 12 s of 13,400 s (0.1%), also between two
-variants. Thus a gain of a few seconds in `compare.py` is not a proof. Compare on more than one machine (`--machines 3`).
-The inputs of a run hold 65,535 characters. Half of the models in `projects/` are larger than 300 kB, so the files go through the branch.
-
-### What others can see
-
-Everything: the command, the log, the files and the results. Thus `--send` cleans each model with `scripts/anonymize.py`. It removes names,
-texts, notes, pictures and dates, and gives the file a number as its name. It refuses other file types.
-
-It cannot judge the shape. A name that is part of the model stays readable. The names of your own presets stay too, as the slicer needs them.
-Look at the model before you send it. If it must stay private, encrypt it.
-
-### Encrypted files
-
-This is not set up. Only the user makes the key, one time. An agent never reads it or shows it.
-Step 1 and a job with the real secret are not tried yet. Steps 2 to 4 are tried on GitHub with a test key: the public log showed nothing.
-
-1. Make a key in the keychain of the Mac, and give it to GitHub as the secret `JOB_KEY`:
-
-   ```bash
-   printf 'add-generic-password -s gcode-optimizer -a job-key -w %s\n' "$(openssl rand -hex 32)" | security -i
-   ```
-
-   ```bash
-   security find-generic-password -s gcode-optimizer -a job-key -w | gh secret set JOB_KEY
-   ```
-
-2. Put the files and a script `run.sh` in a folder. `run.sh` uses `$IN` and `$OUT` as above. Then encrypt the folder:
-
-   ```bash
-   export JOB_KEY="$(security find-generic-password -s gcode-optimizer -a job-key -w)"
-   ```
-
-   ```bash
-   COPYFILE_DISABLE=1 tar cz --no-xattrs -C FOLDER . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:JOB_KEY -out runs/in.enc
-   ```
-
-3. Send it. `.github/sealed-job.sh` decrypts it, runs `run.sh` and encrypts everything that it writes, its log too:
-
-   ```bash
-   ./dev job --send runs/in.enc -- .github/sealed-job.sh
-   ```
-
-4. Decrypt the results, and then remove the key from the shell:
-
-   ```bash
-   mkdir -p runs/out && openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:JOB_KEY -in runs/jobs/ID/out-0/result.enc | tar xz -C runs/out
-   ```
-
-   ```bash
-   unset JOB_KEY
-   ```
-
-To keep it secure:
-
-- Never write the key in a file, a command, a chat or a log. `-pass env:JOB_KEY` keeps it out of the list of processes.
-- Each person who can push to the repository can use the secret in a workflow. Today that is only the user.
-- Others can still see the size of the files, the time and the exit code.
-- An encrypted file that was public can be copied. If the key becomes known, all old files are open. Make a new key then; it protects
-  only new files. `gh run delete RUN` removes a run with its results, but GitHub can keep the commit for some time.
-- This protects against reading, not against changes. Only a person who can push can change a file.
+- How to use it, anonymizing and encryption: `.agents/skills/run-remote-job/SKILL.md`.
+- What we measured, and the other options that we compared: [Remote jobs](findings/remote-jobs.md).

@@ -84,8 +84,8 @@ The expensive tests refuse to run here. `--yes-the-meat-bag-said-its-ok` overrid
 conversation. Never use it because GitHub is slow or a test is hard to debug. Mark each new test class that slices with
 `@helpers.ci_only`. Never make a test or the `gate` job weaker to get a merge.
 
-For a long or heavy computation that is not a test, do not use the Mac: `./dev job -- COMMAND` runs it on GitHub (docs/CI.md,
-"Jobs that are not tests"). Everything that you send is public.
+For a long or heavy computation that is not a test, do not use the Mac: `./dev job` runs it on GitHub. Follow
+`.agents/skills/run-remote-job/SKILL.md`. Everything that you send is public.
 
 The repository is public: read each new file and each diff before you push, and never commit anything from `projects/`.
 

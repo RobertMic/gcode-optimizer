@@ -43,3 +43,25 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - `holes` is 1.2 to 1.7% on 21 slices. Bridges need their own class, or each bridge counts as a hole.
 - Cost with a reference: 0.93 s and 244 MB for 164,000 moves.
 - Not checked: a full grid of layer heights (`sweep.py`) with the new scores. It slices on the Mac.
+
+## Comparison of algorithms (2026-12-19)
+
+`scripts/compare.py` does sections 11.2 and 11.3 of the specification; `scripts/algorithms.py` holds the algorithms.
+
+- Measured with `gbench` on three slices of one flat four-colour card, equal sliders, no failed check, scores for quality and strength unchanged:
+
+  | Slice | Before | `colour-order` | `no-lift` | both |
+  |---|---|---|---|---|
+  | 0.4 mm hot end, standard settings | 1h02m19s | −186 s | −36 s | −218 s |
+  | 0.4 mm hot end, lean settings | 56m13s | −186 s | −36 s | −218 s |
+  | 0.2 mm hot end, PolySonic, flow limit 2 mm³/s | 2h36m25s | −464 s | −79 s | −515 s |
+
+- `no-lift` alone (`gopt --keep-order --smart-hop`) saved 14 to 81 s on about 40 slices. Each result passed all checks.
+- The two do not add up fully: with fewer filament changes there are fewer lifts to remove.
+- `sections_s` of `gbench` already includes the time to heat. Do not add `heating_wait_s` to it. `travel_s` and `retract_wipe_s` count only
+  the print section, so section 11.1's activities are: changes + flush, beads, travel + retract, start + end, and the rest.
+- Not an algorithm: combined infill (`infill_combination`). Bambu Studio joins layers up to the nozzle diameter: two layers of 0.2 mm
+  become one bead of 0.4 mm. The profile permits 0.28 mm (`max_layer_height`), so C8 fails for nearly each layer height (calculated, not sliced).
+- The prime tower is off in the unchanged print, because `gopt` cannot move a tower.
+- A G-code file can only try the G-code algorithms. The settings algorithms need the project, because Bambu Studio must slice again.
+- No algorithm changes the model yet (A2). One that does must show the change to the user (11.2.6).

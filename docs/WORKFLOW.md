@@ -17,6 +17,9 @@ LLMs get the same instructions from `.agents/skills/optimize-3d-print/SKILL.md`:
 the ChatGPT desktop app or Claude Code and ask for a print. ChatGPT in a browser cannot run it, because the
 work happens on this Mac.
 
+To save usage when you change the tool, assistants follow `.agents/skills/delegate-work/SKILL.md`: an expensive
+model plans, a cheaper one carries out the plan.
+
 ## What matters to you
 
 Three sliders, 0 to 100: `--speed`, `--quality`, `--strength`. Defaults are in `config.toml`.

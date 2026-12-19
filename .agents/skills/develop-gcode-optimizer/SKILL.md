@@ -10,6 +10,7 @@ description: Change, fix, extend or test the gcode-optimizer project itself (its
 1. Read `AGENTS.md` and `docs/FINDINGS.md`. Its "To do next" is where the last session stopped.
 2. Other sessions may be editing. Look at what changed recently, edit small parts, and copy a file before replacing it.
    `docs/SIMULATOR_SPEC.md` is a separate piece of work: no simulator code until the user says so.
+3. For more than a few small edits, split the work as `.agents/skills/delegate-work/SKILL.md` describes.
 
 ## Rules
 

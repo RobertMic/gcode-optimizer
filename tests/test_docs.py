@@ -31,8 +31,8 @@ class Docs(unittest.TestCase):
                 if '://' not in target:
                     self.assertTrue(os.path.exists(os.path.join(helpers.ROOT, os.path.dirname(doc), target)), f'{doc} links to {target}')
 
-    def test_both_skills_are_found_by_both_kinds_of_assistant(self):
-        for skill in ('optimize-3d-print', 'develop-gcode-optimizer'):
+    def test_all_skills_are_found_by_both_kinds_of_assistant(self):
+        for skill in ('optimize-3d-print', 'develop-gcode-optimizer', 'delegate-work'):
             self.assertTrue(os.path.samefile(os.path.join(helpers.ROOT, '.agents', 'skills', skill, 'SKILL.md'), os.path.join(helpers.ROOT, '.claude', 'skills', skill, 'SKILL.md')))
 
     def test_the_keychain_commands_are_the_ones_the_script_prints(self):

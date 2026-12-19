@@ -16,6 +16,25 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - Extend the scan to individual plates and object-level support overrides. A straight vertical path is
   only a first estimate. Test bridge spans and removal access separately. Physical fit remains unverified.
 
+- Make the sample tests faster (the user agreed, not started). First find why `gbench` runs 61 times for 18
+  settings, and remove repeated runs without removing a check. Then profile the Python part. Move only
+  slow calculations to Rust. See "Test time".
+
+## Test time (measured 2026-12-18)
+
+- The full suite took about 4.5 minutes with 4 jobs at once. Slowest: sample sign 273 s, boarding pass 238 s,
+  cup 171 s, swapping parts 71 s, unusual input 66 s. All other files took 15 s or less.
+- One boarding pass run alone (quality, 18 settings) took 49 s: the Bambu slicer 24 runs of 2.1 s, `gbench` 61 runs
+  of 1.0 s, `gopt` 19 runs with 2 s in total. Runs overlap. Not measured: the Python part. Not checked: repeated
+  `gbench` runs.
+
+## Working with two models (2026-12-18)
+
+- `.agents/skills/delegate-work/` has the rules for all assistants. `.claude/agents/plan-follower.md` sets the cheaper
+  model and medium thinking for Claude Code only.
+- A session that was open before `plan-follower.md` existed did not find it ("Agent type not found"). Start a new
+  session. The agent has not done a task yet.
+
 ## Preparing functional parts (2026-12-18)
 
 - Used isolated CLI slices, simulated inventory and temporary outputs. The active app, printer and
@@ -161,3 +180,11 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 ## Old files
 
 `tools/` and `result.json` are leftovers of the first attempts. Nothing uses them.
+
+## CI (2026-12-18)
+
+- `.github/workflows/tests.yml` runs on demand on one `macos-26` machine. Four parallel jobs did not work well:
+  two waited more than 10 minutes for a machine. The two sample jobs that ran passed in about 6 minutes each.
+  The full run on one machine is not yet confirmed.
+- Linux is possible (Bambu Studio has Ubuntu builds of 02.08.02.61) but not tried. The app path is fixed in the code,
+  and the tests skip when it is absent.

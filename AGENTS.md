@@ -12,9 +12,14 @@ Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
   `prints/`. Move a source model to `tests/samples/` only when its result merits regression or verification coverage.
 - While working run `python3 tests/run.py --quick` here. The full suite, which slices, reorders and checks every
   `.3mf` and `.stl` in `tests/samples/`, makes this Mac sluggish: run it on GitHub (docs/WORKFLOW.md, "Testing").
-- The GitHub repository is public. Never commit anything from `projects/`, a name, an address or a code.
+- This code is in a public GitHub repository. Never commit personal or private information without encryption.
+  Examples: names, addresses, access codes, serial numbers, and all files in `projects/`, `prints/` and `runs/`.
+  Read each new file and each diff before you commit.
 - Bambu's limits for the machine and the filament are hard limits. Never loosen a check to make something pass.
 - Nothing here may start a print or change the printer. `scripts/printer.py` sends one message, a status request.
 - To change the tool, follow `.agents/skills/develop-gcode-optimizer/SKILL.md`. Commands: docs/CLI.md.
+- Before larger work, follow `.agents/skills/delegate-work/SKILL.md`: an expensive model plans, a cheaper one carries out.
+- Usage is limited. Use as few tokens as you can, in your thinking and in your text. Keep tool output short.
+- Write all text in ASD-STE100 Simplified Technical English: short sentences, active voice, one meaning for each word.
 - Write everything you discover into docs/FINDINGS.md before you finish, so the next session can pick up from there.
 - README.md explains how it works, docs/WORKFLOW.md how to use it.

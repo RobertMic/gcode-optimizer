@@ -59,6 +59,7 @@ Give the subagent all of this, because it cannot see your conversation:
 - Follow the plan. If it does not match the code, stop and report it; do not improvise.
 - AGENTS.md still applies: never loosen a check, never touch the printer, nothing private in the repository.
 - Do not commit, push or spawn more subagents.
+- Write in ASD-STE100 Simplified Technical English, and keep thinking and text short.
 
 ## If you cannot spawn subagents or choose a model
 

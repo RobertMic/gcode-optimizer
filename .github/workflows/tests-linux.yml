@@ -3,8 +3,6 @@ name: tests-linux
 run-name: "tests-linux: ${{ inputs.only }} @ ${{ inputs.ref || github.ref_name }}"
 
 on:
-  push:
-    branches: [linux-ci]   # until this file is on main; then delete these two lines
   workflow_dispatch:
     inputs:
       ref:

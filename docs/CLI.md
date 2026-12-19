@@ -143,4 +143,5 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--dry]` | Reorders. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
 | `python3 tests/run.py [--quick]` or `[NAME]` | All tests, without the sample prints, or only matching samples |
 | `gh workflow run tests.yml --ref BRANCH [-f ref=SHA] [-f only=all\|quick\|NAME]` | The same tests on GitHub, for pushed work; prints the run's link |
+| `gh workflow run tests-linux.yml --ref BRANCH` | The same on Linux; same options |
 | `gh run watch RUN_ID --exit-status`, `gh run view RUN_ID --log-failed` | Waits for a run; shows what failed |

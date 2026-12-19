@@ -254,6 +254,9 @@ gh run view RUN_ID --log-failed
 | One sample print | `-f only=sign` |
 | Everything but the sample prints | `-f only=quick` |
 
+For Linux, use `tests-linux.yml` in place of `tests.yml`. It takes the same options. The two run side by side, so you
+can compare results and speed.
+
 The same is under **Actions > tests > Run workflow** on GitHub. The run uses the Bambu Studio version named in
 `.github/workflows/tests.yml`; change it there after updating the app here. The repository is public, so what you push can be
 read by anyone: never commit anything from `projects/`. `python3 tests/run.py` still runs everything here if GitHub is down.

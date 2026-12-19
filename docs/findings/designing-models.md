@@ -14,6 +14,17 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - The wall check uses samples. It can miss a small thin spot. Nothing here calculates strength.
 - A `guess()` marks a value that nobody measured. While one is left, the output is `NAME_draft.3mf`.
 
+## Sizes from photos (2026-12-19)
+
+- A tape that touches the part and lies in the same plane gives about 1 mm. A tape that bends, slants or stands in front of the
+  part gives no safe value. Keep `guess()` for those.
+- A calliper photo with a dark display gives only about 1 mm from the scale. For a tight fit, ask for the number on the display.
+- Ask for hole spacing as two numbers: the width of one hole, and outer edge to outer edge across both holes. The spacing is the
+  second minus the first.
+- A pin that must grip: split it, and make it 0.2 mm thicker than the hole. Check the stand without the pins for overlap, and
+  check that the pins do overlap the hole. Not printed yet.
+- A fit test can load the full model script and cut a piece from it. Then both always have the same sizes.
+
 ## Other ways (read on the web, 2026-12-19; not tried)
 
 - SOLIDWORKS: control by an LLM needs Windows and a license. Onshape has an official MCP server for FeatureScript in

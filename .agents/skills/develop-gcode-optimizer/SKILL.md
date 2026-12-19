@@ -108,6 +108,6 @@ python3 scripts/look.py inputs/boarding_pass.3mf prints/boarding_pass/boarding_p
 ## Document everything you discover
 
 The user asked for this: write down as much as possible, so that a future session can pick up where you left off. Before you finish, add to
-`docs/FINDINGS.md` (for CI: `docs/CI.md`) what you learned, how you know it, what did not work, and update "To do next". Keep this instruction in this skill.
+the right topic file in `docs/findings/` (and update `docs/FINDINGS.md` if you add a topic or change "To do next"; for CI: `docs/CI.md`) what you learned, how you know it, what did not work, and update "To do next". Keep this instruction in this skill.
 
 Done means: the full suite passed on GitHub for the last commit, you looked at a print if it could change, the docs match the code, and the findings are written down. Say plainly what you did not check.

@@ -247,7 +247,7 @@ def on_hotend(src, dst, cfg, nozzle, names, colours, plate, warn, slow=None, kee
         over, kept = represet.overrides(cfg, filaments.machine(nozzle), PROCESS[nozzle], filaments.preset(names[0])[1])
         if nozzle > own:
             # lines a little narrower than the nozzle keep small letters. Not with a min_bead_width of 50%: the slicer then
-            # drops whole strokes (see docs/FINDINGS.md, "Small details on a wider hot end")
+            # drops whole strokes (see docs/findings/small-details.md)
             lw = f'{0.95 * nozzle:.3g}'
             over.update(min_bead_width='85%', min_feature_size='10%', outer_wall_line_width=lw, top_surface_line_width=lw)
         # A nozzle change can also replace process defaults before the search sees --keep.

@@ -1,0 +1,25 @@
+# Bambu Studio (02.08)
+
+Back to [FINDINGS.md](../FINDINGS.md).
+
+- Engineering Plate reslice (2026-12-18). The High Temp Plate was reported gouged. Engineering Plate
+  is now the loaded plate. The 0.6 mm ABS handle print under `prints/`
+  uses `M140 S90` and `M190 S90`. Live status confirmed A3 olive ABS. The G-code checksum matched.
+  Both pin regions had support paths at Z2.50 mm. Studio Preview showed the Engineering Plate,
+  7.05 g with 0.19 g support, 19m54s and Print plate enabled. The 0.30 mm process preset in
+  the sidebar differs from the packaged slice's 0.24 mm layers and 0.30 mm first layer.
+
+- A handle (2026-12-18), X1C 0.6 mm ABS. At 100% infill the CLI reported cubic even though
+  the project stored `rectilinear`. Reapplying the ABS preset did not fix it. `alignedrectilinear`
+  worked. Six walls, 0.24 mm layers, 5 mm brim, normal automatic build-plate-only supports at 40°
+  with small overhang removal off. Both pins had support from Z 0.30 to 2.50 and outer walls to both
+  tips by Z 2.94. Worst-area detail retention was 19% vs 0.2 mm. Physical fit remains untested.
+  Bambu Studio extracted byte-identical G-code (`cmp`). Live printer status was unavailable.
+
+- No plugins. The only hook is a post-processing script; it runs in the app, not in the command line, and the displayed time is not updated.
+- A `.gcode.3mf` prints our G-code only if it holds no geometry (`--min-save`). With geometry it opens as a project and is sliced again.
+- The command line cannot query a printer and fills in a flat purge of 280 mm³. The app's rule gives white to black 134, black to white 574 (`purge.py`).
+- It refuses a process preset not made for the printer: set `print_compatible_printers`. The purge table must be N x N for N filaments.
+- A binary STL without an early byte above 127 is read as text and fails. Preset names may contain "/".
+- Its own slices sometimes break the layer height limit (bridges, tower), so candidates are judged against the slicer's own baseline.
+- `gbench` against Bambu's estimate on 40 slices: without heating waits: mean -2.4%, worst -6.8%; with them: mean +1.8%, worst +5.1%. Bambu's figure includes heating.

@@ -56,7 +56,7 @@ def main():
 
     to04 = json.load(open(os.path.join(HERE, 'to_04_nozzle.json')))
     off = {'enable_prime_tower': '0'}
-    thin = {'min_bead_width': '85%',       # at 50% the slicer drops whole strokes of some letters, see docs/FINDINGS.md
+    thin = {'min_bead_width': '85%',       # at 50% the slicer drops whole strokes of some letters, see docs/findings/small-details.md
             'min_feature_size': '10%', 'outer_wall_line_width': '0.38'}
     lean04 = {'top_shell_layers': '3', 'top_shell_thickness': '0', 'bottom_shell_layers': '2', 'bottom_shell_thickness': '0',
               'sparse_infill_density': '10%', 'sparse_infill_pattern': 'lightning', 'wall_loops': '2'}

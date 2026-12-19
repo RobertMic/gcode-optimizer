@@ -1,0 +1,19 @@
+# Printer
+
+Back to [FINDINGS.md](../FINDINGS.md).
+
+- 2026-12-18. After the last connection retry, `printer.connect` now adds a Local Network hint for
+  macOS `EHOSTUNREACH`. The warning flows through `loaded` to printer.py and autoprint.py. The regression
+  test simulates that error, a refused connection, and a non-macOS host without contacting a printer.
+
+- 2026-12-18, handle follow-up. Bambu Studio showed the printer online and idle while all four
+  TCP attempts from Codex immediately returned macOS error 65 (No route to host). The address matched
+  Studio's established local connection. Enabling Local Network for ChatGPT, the app hosting Codex,
+  restored live status in 1.2 s (olive ABS in A3, 85% left). No evidence that longer retries were needed.
+  Reopening the sliced package through Studio's File > Open restored a blank preview with a disabled
+  Print plate button. Confirmed smooth plate, 0.6 mm, 7.05 g total including 0.19 g support, 19m54s,
+  and Print plate enabled. The physical plate still needs checking.
+
+- MQTT over TLS, port 8883, user `bblp`, password = access code; one `pushall` request. The certificate is checked against Bambu's own. Status works in normal mode.
+- Its Wi-Fi sleeps, so the first connection may fail. It cannot report the plate or the real hot end. Other brands show as plain "PLA".
+- The code is in the keychain and worked on 2026-12-18 (docs/CLI.md).

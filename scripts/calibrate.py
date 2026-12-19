@@ -4,7 +4,7 @@ usage: python3 calibrate.py DIR [DIR ...]        e.g. runs/n04 runs/polysonic
 
 Each DIR holds the folders sweep.py writes (NAME/plate_1.gcode and NAME/result.json). Prints both times and the
 error per file, then the mean. Run it after changing the planner in verifier/ or updating Bambu Studio: the last
-figures are in docs/FINDINGS.md. FLAGS="g29_before_print_flag=0" passes firmware flags on to gbench.
+figures are in docs/findings/bambu-studio.md. FLAGS="g29_before_print_flag=0" passes firmware flags on to gbench.
 """
 import json, subprocess, sys, glob, os, re
 GB = os.path.join(os.path.dirname(__file__), '..', 'verifier', 'target', 'release', 'gbench')

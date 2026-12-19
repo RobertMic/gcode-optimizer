@@ -9,7 +9,7 @@ def read(*p):
         return f.read()
 
 
-DOCS = sorted(os.path.relpath(p, helpers.ROOT) for pattern in ('*.md', 'docs/*.md', '.agents/skills/*/SKILL.md') for p in glob.glob(os.path.join(helpers.ROOT, pattern)))
+DOCS = sorted(os.path.relpath(p, helpers.ROOT) for pattern in ('*.md', 'docs/*.md', 'docs/findings/*.md', '.agents/skills/*/SKILL.md') for p in glob.glob(os.path.join(helpers.ROOT, pattern)))
 SCRIPTS = sorted(os.path.basename(p) for p in glob.glob(os.path.join(helpers.ROOT, 'scripts', '*.py')))
 
 

@@ -23,5 +23,5 @@ Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
 - Before larger work, follow `.agents/skills/delegate-work/SKILL.md`: an expensive model plans, a cheaper one carries out.
 - Usage is limited. Use as few tokens as you can, in your thinking and in your text. Keep tool output short.
 - Write all text in ASD-STE100 Simplified Technical English: short sentences, active voice, one meaning for each word.
-- Write everything you discover into docs/FINDINGS.md before you finish, so the next session can pick up from there.
+- Write everything you discover into the right topic file in docs/findings/ (indexed in docs/FINDINGS.md) before you finish, so the next session can pick up from there.
 - README.md explains how it works, docs/WORKFLOW.md how to use it.

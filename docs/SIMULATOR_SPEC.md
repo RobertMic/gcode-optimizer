@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.3, draft, 2026-12-19. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 to 10 are not started. Results: [FINDINGS.md](FINDINGS.md).
+Version 0.4, draft, 2026-12-19. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 to 10 are not started. Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -391,6 +391,7 @@ We made seven fault files and examined them with `gbench`, without a reference:
 **CAUTION:** Do not send a private model to public CI. All persons can see the files and the results of a public repository.
 
 - **14.4** For a private model, use the `accurate` mode on the Mac with 2 cores, or a private repository.
+  Only the user can decide that a model is not private (section 19).
 
 ## 15. Work sequence
 
@@ -410,6 +411,11 @@ Extension, the `accurate` mode:
 9. Print small test parts. Use the results to correct the risk checks.
 10. Make a page that shows the simulation to a person.
 
+Follow-up, use in project work:
+
+11. Make the command that examines a candidate model on GitHub (section 19).
+12. Examine the scripts and make their environment configurable. Make the printer data (section 20).
+
 We can try algorithms after step 3.
 
 ## 16. Open questions
@@ -422,6 +428,8 @@ We can try algorithms after step 3.
 | Q4 | Are the start values in section 8.1 correct? | Yes, until there is data from a test print |
 | Q5 | Is `baseline` the correct result for the infill in section 10? | Yes. `make_print.py` does a similar comparison today. |
 | Q6 | Is 2% the correct limit for a worse score? | Start with 2%. Change it when there is data. |
+| Q7 | Must the command of section 19 also start the full search (`autoprint.py`) on GitHub? | Not at first. Examine one slice for each run. Then look at the run times. |
+| Q8 | Which printer data can a person change in `config.toml`? | Only the type of the printer. The limits of Bambu Lab stay in the printer data. |
 
 ## 17. Sources
 
@@ -448,3 +456,59 @@ We can try algorithms after step 3.
 | 0.1 | First draft |
 | 0.2 | Version 1 is the `fast` mode. New sections for plastic that moves, materials and algorithms. The AMS humidity is an input that a person can change. |
 | 0.3 | Step 6: the heat calculation exists. Section 4 has measured run times. The material files have heat data. |
+| 0.4 | Step 6 calculates the air temperature in the printer. New sections 19 and 20, and steps 11 and 12. |
+
+## 19. Examination of a candidate on GitHub
+
+This section is for step 11. It does not exist yet.
+
+The simulator must also examine the models that a person makes now, not only the samples in the repository.
+A full examination is too much work for the Mac. GitHub can do it at no cost, but then the model is public.
+
+The sequence for a new model:
+
+1. An LLM or a person makes a candidate, a 3MF file. (A `create model` workflow is planned.)
+2. A command sends the candidate to GitHub. CI slices it, does the hard checks and, if necessary, the `accurate` mode.
+3. The command shows the result for strength, speed and quality, and the risks.
+4. The LLM or the person changes the model and starts again.
+
+Example: `./dev examine projects/part/part.3mf --accurate`
+
+- **19.1** The input is a project (`.3mf`) or a slice (`.gcode.3mf`, `.gcode`). CI slices a project.
+- **19.2** Before each upload, the command must say that the model becomes public, and which file it sends. It must not send the file
+  until the user agrees. An option can give this agreement in advance for one file, but not for all files.
+- **19.3** The command must remove personal data from the file: the author, the description, the path and the name. The branch and the job must
+  have a neutral name.
+- **19.4** The command makes a temporary branch from the commit that the user has now. The branch has only one more commit, with the candidate.
+  Nobody can merge this branch. `./dev merge` and the `gate` job must refuse it.
+- **19.5** The job is a different workflow from the tests. It has a time limit and it does not use secrets.
+- **19.6** The depth of the examination is an option: `fast`, `accurate`, or the full suite.
+- **19.7** The result is one JSON report and a short text. They have the data of section 12: checks, scores, risks, and the heat calculation.
+  With `--ref`, they show the differences from the version before.
+- **19.8** The command removes the temporary branch after it gets the result, and also after an error. `./dev clean` removes the branches that stay.
+- **19.9** A removed branch is not a secret. Other persons can have a copy, and GitHub can keep the data. The message of 19.2 must say this.
+- **19.10** With `--here`, the same command does the same work on this computer and sends nothing. This is the only way for a private model.
+  It uses 2 cores at most. It must say before it starts how much time it needs.
+- **19.11** The tests with the samples stay. They protect the tool. This command examines a model.
+
+## 20. Printer data
+
+This section is for step 12. It does not exist yet.
+
+The printer is the Bambu Lab X1 Carbon. If a calculation needs a value of the printer, use the value of the X1C.
+The user can get a different printer later. Thus the values must not be in many places in the code.
+
+- **20.1** `printers/` has one JSON file for each type of printer, like `materials/`. At first it has only the X1C.
+- **20.2** Each value has a source: the data of Bambu Lab, a measurement or an estimate (compare 8.1.1).
+- **20.3** The file has: the print volume, the largest speed and acceleration of each axis, the hot ends, the largest temperatures, the fans,
+  the clearances for the checks C1 to C6, the enclosure (the air temperature in section 7), the heating rates, the plates, the slots of
+  the AMS, the names of the profiles, and the flags of the start code.
+- **20.4** `config.toml` selects the printer (`[printer] model`). An unknown printer is an error. The tool must not use the X1C data for it.
+- **20.5** The limits in the G-code or the profile and the limits in the printer data can be different. Then the smaller one applies. The report shows the difference.
+- **20.6** Examine each script for its environment: the paths of Bambu Studio, the profiles, the folders, the operating system, the keychain, the
+  number of cores, and the GitHub repository. Each value must have one place, a default and a way to change it.
+- **20.7** The results for the X1C must not change. The tests must show this.
+
+Places that we know (a first search, 2026-12-19): the profile names in `scripts/autoprint.py`, `filaments.py` and `polysonic.py`; the limits
+500 mm/s and 20,000 mm/s² in `tradeoff.py`; the print volume in `verifier/src/config.rs`; the heating rates in `planner.rs`; the enclosure
+`X1C` in `heat.rs`. `BAMBU_STUDIO` and `BAMBU_RESOURCES` already change the paths of Bambu Studio.

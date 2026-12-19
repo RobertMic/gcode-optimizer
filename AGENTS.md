@@ -3,6 +3,8 @@
 Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
 `.agents/skills/optimize-3d-print/SKILL.md`.
 
+- The printer is the X1 Carbon (X1C). Use its values where you need a value of the printer. Give each value a name and one place,
+  because `printers/` will have the data of other printers later (docs/SIMULATOR_SPEC.md, section 20).
 - `config.toml` is the user's: `[inventory]` is everything they own, `[loaded]` what is on the printer now.
 - The tool may suggest swapping parts, but only the user decides. Whatever they decline, there must still be a file
   for what is loaded.

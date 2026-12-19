@@ -1,55 +1,54 @@
-# The full test suite on GitHub's Macs, run only when asked. Usage: docs/WORKFLOW.md, "Testing".
+# The full test suite. It starts by itself for each pushed branch. `gate` is the check that main demands: docs/CI.md.
 name: tests
-run-name: "tests: ${{ inputs.only }} @ ${{ inputs.ref || github.ref_name }}"
+run-name: "tests: ${{ inputs.only || 'all' }} @ ${{ github.ref_name }}"
 
 on:
+  push:
+    branches-ignore: [main]     # main only takes commits that already passed on their branch
   workflow_dispatch:
     inputs:
-      ref:
-        description: Branch, tag or full commit SHA to test (empty = the branch chosen above)
-        type: string
-        default: ''
       only:
-        description: '"all", "quick" (no sample prints) or part of a sample name'
+        description: '"all", "quick" (nothing is sliced) or part of a sample name'
         type: string
         default: all
+
+# a newer push stops the older run of the same branch; a partial run does not stop a full one
+concurrency:
+  group: tests-${{ github.ref }}-${{ inputs.only || 'all' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  # the Bambu Studio version this is developed against; its G-code and profiles are what the tests check
-  BAMBU_VERSION: v02.08.02.61
-  BAMBU_DMG: Bambu_Studio_mac-v02.08.02.61-20260820225108.dmg
-  BAMBU_SHA256: cf648a95858fb630e1353c4987038df60d6caab693f18411fb95fb809f2d6926
+  BAMBU_VERSION: v02.08.02.61   # keep equal to the version on the Mac
+  BAMBU_IMAGE: BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage
+  BAMBU_SHA256: d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd
 
 jobs:
-  # one Mac for everything: several jobs sat waiting for a free one. tests/run.py runs its parts side by side.
   test:
-    runs-on: macos-26
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30         # a full run takes about 10; a slice that hangs has no limit of its own
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
       - uses: actions/setup-python@v7
         with:
           python-version: '3.15'
-      - uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/bambu.dmg
-          key: bambu-${{ env.BAMBU_VERSION }}
       - name: Install Bambu Studio
         run: |
-          dmg="$RUNNER_TEMP/bambu.dmg"
-          [ -f "$dmg" ] || curl -fsSL --retry 3 -o "$dmg" "https://github.com/bambulab/BambuStudio/releases/download/$BAMBU_VERSION/$BAMBU_DMG"
-          echo "$BAMBU_SHA256  $dmg" | shasum -a 256 -c -
-          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt"
-          cp -R "$RUNNER_TEMP/mnt/BambuStudio.app" /Applications/
-          hdiutil detach "$RUNNER_TEMP/mnt"
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libwebkit2gtk-4.1-0 libgl1 libegl1 libglu1-mesa libgstreamer-plugins-base1.0-0 > /dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o bambu.AppImage "https://github.com/bambulab/BambuStudio/releases/download/$BAMBU_VERSION/$BAMBU_IMAGE"
+          echo "$BAMBU_SHA256  bambu.AppImage" | sha256sum -c -
+          chmod +x bambu.AppImage && ./bambu.AppImage --appimage-extract > /dev/null
+          root="$PWD/squashfs-root"
+          resources="$(dirname "$(find "$root" -type d -path '*resources/profiles' | head -1)")"
+          echo "BAMBU_STUDIO=$root/AppRun" >> "$GITHUB_ENV"
+          echo "BAMBU_RESOURCES=$resources" >> "$GITHUB_ENV"
           # without these the tests that need Bambu Studio would be skipped, and the run would still pass
-          test -x /Applications/BambuStudio.app/Contents/MacOS/BambuStudio
-          test -d /Applications/BambuStudio.app/Contents/Resources/profiles/BBL
+          test -x "$root/AppRun"
+          test -d "$resources/profiles/BBL"
       - name: Build gbench and gopt
         run: cargo build --release --manifest-path verifier/Cargo.toml
       - name: Test
@@ -57,7 +56,19 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: |
           case "${ONLY:-all}" in
-            all) python3 tests/run.py ;;
-            quick) python3 tests/run.py --quick ;;
-            *) python3 tests/run.py "$ONLY" ;;
+            all) arg= ;;
+            quick) arg=--quick ;;
+            *) arg="$ONLY" ;;
           esac
+          xvfb-run -a python3 tests/run.py $arg
+
+  # Passes only after a full run. A partial run gets another name, so that it can never count as the gate.
+  # always(): a skipped job would count as passed.
+  gate:
+    name: ${{ (inputs.only || 'all') == 'all' && 'gate' || 'partial run, no gate' }}
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.test.result }}" = success

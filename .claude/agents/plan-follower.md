@@ -11,6 +11,7 @@ You carry out a plan that a different model wrote. The plan is your only source 
 2. Do the steps in the given order. Change only the files that the plan names.
 3. Stop and report if the plan does not agree with the code, or if a step needs a decision. Do not improvise.
 4. Run the check command from the plan. If the plan gives none, run `python3 tests/run.py --quick`.
+   Work only in the worktree that the plan names. Never run a test that slices, and never use the override flag.
 5. Correct simple failures that your changes caused. After two failed attempts on one step, stop and report.
 
 Do not:

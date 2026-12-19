@@ -1,8 +1,11 @@
 """Run every test.
 
-usage: python3 tests/run.py            everything (about three minutes)
-       python3 tests/run.py --quick    without the sample prints (under a minute)
-       python3 tests/run.py NAME       only the sample prints whose name contains NAME
+usage: python3 tests/run.py --quick    the cheap tests: nothing is sliced, two at a time, at low priority
+       python3 tests/run.py            everything; on GitHub only (docs/CI.md)
+       python3 tests/run.py NAME       only the sample prints whose name contains NAME; on GitHub only
+
+Outside GitHub the last two are refused. --yes-the-meat-bag-said-its-ok runs them here anyway. They use all processor
+cores for minutes. An assistant may add it only if the user said so in the same conversation.
 """
 import sys
 if sys.version_info < (3, 11):      # macOS's own python3 is older
@@ -24,9 +27,19 @@ def py(*tests, **env):
 
 
 def main():
-    arg = sys.argv[1] if len(sys.argv) > 1 else ''
-    if arg in ('-h', '--help'):
+    args = sys.argv[1:]
+    if '-h' in args or '--help' in args:
         print(__doc__); return 0
+    import helpers
+    allowed = helpers.HUMAN_OK in args
+    args = [a for a in args if a != helpers.HUMAN_OK]
+    if len(args) > 1 or (args and args[0].startswith('-') and args[0] != '--quick'):
+        print(__doc__); return 2
+    arg = args[0] if args else ''
+    github = bool(os.environ.get('GITHUB_ACTIONS'))
+    if arg != '--quick' and not github and not allowed:
+        print(helpers.REFUSAL); return 2
+    os.environ['CI_ONLY_TESTS'] = 'skip' if arg == '--quick' else 'run'
     import test_samples
     jobs = []
     if arg != '--quick':      # the longest first, so that the short ones fill the gaps
@@ -41,17 +54,20 @@ def main():
             jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))
         else:
             print('skipped: verifier (Rust), cargo is not installed')
+    if arg == '':
         jobs.append(('unusual input', *py('test_samples.Odd')))
         jobs.append(('swapping parts', *py('test_samples.Swapping')))
+    # on the user's Mac the cheap tests keep to the efficiency cores, so that they do not slow anything down
+    low = ['taskpolicy', '-b'] if arg == '--quick' and not github and shutil.which('taskpolicy') else []
 
     def one(job):
         name, cmd, cwd, env = job
         t = time.time()
-        r = subprocess.run(cmd, cwd=cwd, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        r = subprocess.run(low + cmd, cwd=cwd, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         return name, r.returncode, r.stdout, time.time() - t
     bad = 0
     # a few at a time: each one slices on several cores
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(2 if low else 4) as ex:
         for name, code, out, sec in ex.map(one, jobs):
             print(f"{'ok    ' if code == 0 else 'FAILED'} {name} ({sec:.0f} s)")
             lines = [l for l in out.splitlines() if l.startswith('  ') and 'stock' in l]

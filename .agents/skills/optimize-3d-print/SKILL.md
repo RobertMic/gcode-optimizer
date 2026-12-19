@@ -153,4 +153,4 @@ Keep local working models in `projects/` (create it if needed) and generated fil
 Git ignores `projects/` and automated tests, CI and verification skip it. Move a model to `tests/samples/`
 only when an interesting result warrants regression or verification coverage.
 
-After changing any script, run `python3 tests/run.py`.
+To change a script, follow `.agents/skills/develop-gcode-optimizer/SKILL.md`.

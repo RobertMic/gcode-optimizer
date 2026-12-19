@@ -25,6 +25,7 @@ def run(model, *args, rack=RACK, out=None, tries=9, conf=None, **cfg):
         return ap.run(a, c, rack)
 
 
+@helpers.ci_only
 @unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
 class Pipeline(unittest.TestCase):
     @classmethod
@@ -119,6 +120,7 @@ class Pipeline(unittest.TestCase):
                     self.assertGreaterEqual(got['strength']['strength_score'], got['speed']['strength_score'])
 
 
+@helpers.ci_only
 @unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
 class Odd(Pipeline):
     """Unusual input. Small models, so these are quick."""
@@ -255,6 +257,7 @@ class Odd(Pipeline):
         self.assertLess(b['seconds_taken'], a['seconds_taken'] + 1)
 
 
+@helpers.ci_only
 @unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
 class Swapping(Pipeline):
     """The question whether to swap parts, and every answer to it."""

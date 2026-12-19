@@ -10,8 +10,10 @@ Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
   reorders it. Build with `cd verifier && cargo build --release`.
 - Keep working models in `projects/` (Git-ignored, excluded from tests, CI and verification). Leave outputs in
   `prints/`. Move a source model to `tests/samples/` only when its result merits regression or verification coverage.
-- While working run `python3 tests/run.py --quick` here. The full suite, which slices, reorders and checks every
-  `.3mf` and `.stl` in `tests/samples/`, makes this Mac sluggish: run it on GitHub (docs/WORKFLOW.md, "Testing").
+- Change code only in your own worktree and branch, never in the main checkout. `main` takes only commits that are up to
+  date and passed CI. The steps are in the develop skill.
+- `python3 tests/run.py --quick` runs the cheap tests here. Everything that slices makes this Mac sluggish, so it runs on
+  GitHub only, for each pushed branch (docs/CI.md). Never use the override flag unless the user says so.
 - This code is in a public GitHub repository. Never commit personal or private information without encryption.
   Examples: names, addresses, access codes, serial numbers, and all files in `projects/`, `prints/` and `runs/`.
   Read each new file and each diff before you commit.

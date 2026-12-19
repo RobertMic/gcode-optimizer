@@ -192,7 +192,7 @@ scripts/
   bambu_hook.py  the same reordering, run by Bambu Studio itself after "Slice plate"
   look.py        two prints side by side from above, and how much detail is missing
   sweep.py, polysonic.py, calibrate.py   used for the experiments above
-tests/           python3 tests/run.py; models in tests/samples/ are run through the whole tool
+tests/           python3 tests/run.py --quick; GitHub runs models in tests/samples/ through the whole tool (docs/CI.md)
 config.toml      your inventory, what is on the printer, and default priorities
 runs/            every slice and optimised file from the experiments
 projects/        local working models, ignored by Git and excluded from sample discovery

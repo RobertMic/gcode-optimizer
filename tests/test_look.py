@@ -62,6 +62,7 @@ class Pictures(unittest.TestCase):
         self.assertTrue(x <= 510 <= x + 200 and y <= 310 <= y + 200)
 
 
+@helpers.ci_only
 @unittest.skipUnless(helpers.BAMBU, 'needs Bambu Studio')
 class SmallLetters(unittest.TestCase):
     """The boarding pass drawn for the 0.2 mm hot end, moved to wider ones. A min_bead_width of 50% lost whole strokes of

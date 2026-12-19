@@ -1,5 +1,5 @@
 """Shared by the tests: small models, a fake printer, a config."""
-import json, os, socket, struct, sys, threading, zipfile
+import json, os, socket, struct, sys, threading, unittest, zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
@@ -8,6 +8,22 @@ import config  # noqa: E402
 import bambu  # noqa: E402
 BAMBU = os.path.exists(bambu.BINARY)
 PROFILES = os.path.isdir(os.path.join(bambu.RESOURCES, 'profiles', 'BBL'))
+HUMAN_OK = '--yes-the-meat-bag-said-its-ok'     # tests/run.py takes it; only the user may decide to use it
+REFUSAL = f"""This test slices real prints. It uses all processor cores for minutes, so it runs on GitHub only:
+    git push, then: gh run watch RUN_ID --exit-status     (docs/CI.md)
+Only if the user said in this conversation that it may run here: python3 tests/run.py {HUMAN_OK} [NAME]"""
+
+
+def ci_only(cls):
+    """For each test class that slices. CI_ONLY_TESTS is set by tests/run.py: skip (--quick) or run (the user said yes)."""
+    how = os.environ.get('CI_ONLY_TESTS')
+    if how == 'skip':
+        return unittest.skip('runs on GitHub only')(cls)
+    if how != 'run' and not os.environ.get('GITHUB_ACTIONS'):
+        def refuse(c):
+            raise RuntimeError(REFUSAL)
+        cls.setUpClass = classmethod(refuse)
+    return cls
 
 
 def cfg(**kw):

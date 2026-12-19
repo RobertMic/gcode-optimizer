@@ -5,6 +5,9 @@
 /prints/
 /runs/
 
+# One worktree for each change
+/.claude/worktrees/
+
 # Build products
 /verifier/target/
 __pycache__/

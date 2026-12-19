@@ -17,6 +17,8 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   only a first estimate. Test bridge spans and removal access separately. Physical fit remains unverified.
 
 - Run the full suite on GitHub with the faster tools, and compare its time with "Test time" (not done yet).
+- Split this file into a `findings/` folder with one file for each topic. It grows too large.
+- CI ideas are in [CI.md](CI.md).
 - Optional: the three levels of a sample slice the same stock, reference and filament-share files again (5 of 24
   slicer runs per level). Sharing them would save slicer time, which is now the largest part.
 
@@ -198,21 +200,4 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 
 ## CI (2026-12-18)
 
-- `.github/workflows/tests.yml` runs on demand on one `macos-26` machine. Four parallel jobs did not work well:
-  two waited more than 10 minutes for a machine. The two sample jobs that ran passed in about 6 minutes each.
-  The full run on one machine is not yet confirmed.
-- Linux is possible (Bambu Studio has Ubuntu builds of 02.08.02.61) but not tried. The app path is fixed in the code,
-  and the tests skip when it is absent.
-
-## Linux CI (2026-12-18, branch `linux-ci`)
-
-- `tests-linux.yml` passed on the first run (ubuntu-24.04, Bambu Studio 02.08.02.61, `xvfb-run`).
-  `BAMBU_STUDIO` and `BAMBU_RESOURCES` set the app location (`scripts/bambu.py`).
-- One run each: test step 559 s on Linux, 636 s on macos-26. One run is not enough to compare speed.
-- 6 of 9 sample results were identical. Boarding pass quality and speed: 1 quality point, 1 s. Cup quality:
-  Linux chose 0.12 mm layers (1h46m, quality 85), Mac 0.16 mm (1h20m, quality 82). Cause not known. Run each
-  system twice to separate a platform difference from a search that is not deterministic.
-- Once on the Mac, a `stock_0.6` slice stopped with no CPU use for 30 minutes and the tests waited. The slice
-  calls appear to have no time limit. After `kill`, the tests passed.
-- Second pair of runs, on `main` after the merge: both passed. Test step 451 s on Linux, 571 s on the Mac. Cup quality was
-  the same on both (1h20m, 0.16 mm, 82). So the earlier 1h46m Linux result does not repeat: the search can change between runs.
+Everything about CI, also the Linux results, is in [CI.md](CI.md).

@@ -97,3 +97,28 @@ Back to [FINDINGS.md](../FINDINGS.md).
   needed the lift, `gopt` left it out of the first part and then added a separate vertical move. The print "lifts" became 0.15 s
   slower for 10 travels. `gopt` now keeps the slicer's lift if a later part of the travel needs it. Three slices of real prints
   give the same time and the same number of removed lifts as before, so this travel is rare.
+- **`--smart-hop` can lose time.** Bambu Studio writes one lift during the travel. If only the second part of the travel needs the
+  lift, `gopt` leaves it out of the first part and then adds a separate vertical move. The print "lifts" became 0.15 s slower for 10
+  travels (measured). The plastic is the same. Possible solution: keep the slicer's lift if a later part of the travel needs it.
+
+## Heat calculation, step 6 of the `accurate` mode (2026-12-19)
+
+`verifier/src/heat.rs` puts each bead into voxels with the nozzle temperature and calculates the heat flow. `scripts/simulate.py` starts it.
+
+- The numbers agree with formulas: a cooling body, a slab (Fourier series, also the energy balance), and blocks against small voxels.
+- **Comparison with a measurement.** Seppala and Migler (https://pmc.ncbi.nlm.nih.gov/articles/PMC5695713) measured an ABS wall with
+  one bead. The bond at the top stays above the glass temperature for 1 to 2 s, and two layers below stay under 100 °C. Our wall with 10 s
+  between two layers: 1.4 s and a mean of 71 °C. The comparison is loose: the text does not give the time between layers, the air temperature or a fan.
+- Heat flow to still air: 10 W/(m²·K) does not agree with that wall (4 to 11 s). 30 to 60 does. We use 35 near the top and 20 below, because a
+  hand calculation gives about 25 for the air along a 2 mm wall and 12 for radiation. With the fan: 72, from a study of PLA.
+- A PLA tower of 5 × 5 mm stays at 153 to 160 °C below the nozzle, for voxels of 0.1 to 0.4 mm. A tower of 12 mm: 89 °C. A normal part: 55 °C.
+- The limit for `soft_layer` is the glass temperature or the plate temperature, the higher one, plus 10 °C. The 10 °C is our estimate. Without the
+  plate temperature, the first layers on a warm plate would always be a finding.
+- Local slices: the mean below is 32 to 37 °C, the hottest layer 41 to 51 °C. No soft layers. The `fast` finding for the small last layers
+  (1.8 to 2.0 s) is never confirmed: the limit of 4 s is the cooling time of the filament profile, and a few short layers do not heat the part.
+- The time above the glass temperature is not stable if the plate is almost that hot (PLA on 55 °C, ABS on 110 °C). So it is only a value.
+- Mistake that we corrected: the voxel "below" also had plastic of the new layer, and the result changed with the voxel size. Now we read the
+  highest voxel that the new bead does not touch.
+- Speed: about 730 million voxels for each second and core on the Mac. 0.2 mm is the usual size. 0.1 mm takes about 30 times longer.
+- Limits of the model: all plastic has the heat data of the filament with the most plastic. Flow, shrinkage, the heat of the nozzle itself and the
+  real air flow of the fan are not in it.

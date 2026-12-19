@@ -38,6 +38,9 @@ with speed or quality selects at least four walls and 40% infill. Check `body`, 
 `brim_type` for the actual choices. Use `--body standard` for the unrestricted search or `--keep`
 for project settings the user wants preserved.
 
+If `risks` has `short_layer_time` (R3) and the user wants to know more, offer `python3 scripts/simulate.py FILE --estimate`. Then, only
+if they agree, the same with `--here`: it uses 2 cores for up to 30 minutes and shows if the small area really stays soft.
+
 If the user says that a spool was in a humid room or in a dry box, add `--humidity wet`, `dry` or a percentage, also for
 one slot (`A4=60`). Do not ask: without the option, the AMS value or 50% is used.
 

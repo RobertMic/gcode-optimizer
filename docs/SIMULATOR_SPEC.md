@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.2, draft, 2026-12-18. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Steps 6 to 10 (the `accurate` mode) are not started. Results: [FINDINGS.md](FINDINGS.md).
+Version 0.3, draft, 2026-12-19. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 to 10 are not started. Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -73,16 +73,17 @@ The `gbench` program is the base of the `fast` mode. Today it examines 163,349 m
 - **4.5** The simulator must record the real run time. It must use this data to make the subsequent estimates better.
 - **4.6** The report must show the voxel size.
 
-The table that follows gives estimates for the heat calculation only. They are not measurements.
-They use 0.2 mm voxels, a thermal diffusivity of 0.1 mm²/s, and 10⁸ to 10⁹ voxel calculations each second.
+These are the results for the heat calculation on the Mac with 2 cores (2026-12-19). One run was measured: the small print with
+0.2 mm, 34 s. The other values are estimates from its speed.
 
-| Print | Voxels | Time steps | Time on 1 core |
-|---|---|---|---|
-| 14 cm³, 1 hour | 1.8 million | 54,000 | 2 to 16 minutes |
-| 100 cm³, 5 hours | 12.5 million | 270,000 | 1 to 9 hours |
+| Voxel | Large print: time | Large print: memory |
+|---|---|---|
+| 0.1 mm | 68 minutes | 1242 MB |
+| 0.2 mm | 2.2 minutes | 173 MB |
+| 0.3 mm | 18 s | 62 MB |
+| 0.4 mm | 4 s | 27 MB |
 
-The values for PLA in one study are equal to a diffusivity of 0.055 mm²/s. With that value, the time is approximately half.
-Voxels of 0.4 mm make the calculation 32 times faster. Voxels of 0.1 mm make it 32 times slower.
+Only the top 3.2 mm of the print use small voxels. The part below uses blocks of 4 × 4 × 4 voxels.
 
 ## 5. Results
 
@@ -203,7 +204,7 @@ It does not give the viscosity, the heat data or the effect of moisture.
 | `off` | Do not calculate this effect |
 | `like` and a material name | Use the data of the other material |
 
-- **8.1.3** The effects are moisture, stringing, layer bond, shrinkage and sag.
+- **8.1.3** The effects are moisture, stringing, layer bond, shrinkage, sag and heat.
 - **8.1.4** An option in the command can change each value for one run.
 - **8.1.5** The report must show each effect that is `off` or `like`. The confidence of a `like` effect must be low.
 
@@ -437,9 +438,13 @@ We can try algorithms after step 3.
 - CI time limit: [GitHub, limits](https://docs.github.com/en/actions/reference/limits)
 - Clearances in section 6.1: the settings in the G-code from Bambu Studio
 
+- Temperature of ABS during the print: [Seppala and Migler, Additive Manufacturing 12 (2016) 71](https://pmc.ncbi.nlm.nih.gov/articles/PMC5695713)
+- Heat data of ABS: [Li, 2002](https://utw10945.utweb.utexas.edu/Manuscripts/2002/2002-45-Li.pdf). We read only a summary.
+
 ## 18. Changes
 
 | Version | Change |
 |---|---|
 | 0.1 | First draft |
 | 0.2 | Version 1 is the `fast` mode. New sections for plastic that moves, materials and algorithms. The AMS humidity is an input that a person can change. |
+| 0.3 | Step 6: the heat calculation exists. Section 4 has measured run times. The material files have heat data. |

@@ -184,12 +184,12 @@ A risk is a possible problem. It never becomes a `fail` and never changes the ex
 | R7 print becomes loose | A tall object on a small foot | low |
 | R9 moisture | A filament that was in air of more than 50% humidity. Wet plastic makes a weaker part | medium or low |
 
-R2 and R8 need the `accurate` mode of the specification, which does not exist yet. Each risk has `risk`, `name`, `count`, `new` and the
+R2 and R8 need steps of the `accurate` mode that do not exist yet. Each risk has `risk`, `name`, `count`, `new` and the
 first 20 `findings`. A finding has `kind`, `confidence`, `line`, `layer`, `to_layer`, `time_s`, `position`, `model_position`, `object`,
 `filament`, `value`, `limit`, `unit` and `in_reference`: true if the reference has the same problem, false if it does not, null if
 nothing was compared. `new` counts the ones that the reference does not have.
 
-`materials/` has one file for each material with its effects (`moisture`, `stringing`, `layer_bond`, `shrinkage`, `sag`) and their sources.
+`materials/` has one file for each material with its effects (`moisture`, `stringing`, `layer_bond`, `shrinkage`, `sag`, `heat`) and their sources.
 An effect is `on`, `off` or `like <material>`. `off` does not change a score. `like` uses the data of the other material, with low
 confidence. `materials` in the JSON shows for each filament the file, the `humidity`, its source, and the state of each effect.
 
@@ -198,6 +198,41 @@ confidence. `materials` in the JSON shows for each filament the file, the `humid
 | `--rh [N=]VALUE` | Humidity (%) for filament N (from 1) or for all; also `dry`, `normal` or `wet` |
 | `--ams-rh [N=]VALUE` | The same, as the AMS measured it. `--rh` comes first |
 | `--effect [N=]NAME=STATE` | Changes one effect for this run: `--effect 2=moisture=off`, `--effect "sag=like Bambu ABS"` |
+
+### The `accurate` mode
+
+`python3 scripts/simulate.py FILE [options]` calculates the heat flow in a sliced print (.gcode or .gcode.3mf) with small cubes
+(voxels). It finds small areas that stay too soft. Everything else in the report is the same as without it. It changes no score and
+no exit code. First it shows the estimated run time for each voxel size. Then it uses voxels of 0.2 mm, or the smallest larger ones
+that are fast enough.
+
+| Option | Meaning |
+|---|---|
+| `--estimate` | Only the estimate. It does not start the calculation |
+| `--here` | A person permits it on this computer, with 2 cores at most. Without it, the mode runs only in CI |
+| `--minutes N` | Time limit. Default: `minutes` in the section `[simulator]` of `config.toml`, or 30 |
+| `--voxel MM` | Voxel size, 0.1 to 0.5 |
+| `--chamber C` | Air temperature in the printer. Default: an estimate from the plate temperature, with a warning |
+| `--plate N` | The plate of a .3mf file |
+| `--ref FILE`, `--rh`, `--effect` | As for `gbench` |
+| `--json FILE` | Writes the full report |
+
+Exit: 0 done, 1 a hard check failed, 2 it could not start or it stopped at the limit. Each real run time goes to
+`runs/simulator/times.jsonl` and makes the next estimates better. Never run a private model in the public CI: use `--here`.
+
+`gbench` has the same options, and `--accurate` to start the calculation, `--cores N`, and `--speed N` (million voxels for each second
+and core, for the estimate). `--estimate` writes `estimate` to the JSON, `--accurate` writes `heat`:
+
+| Field of `heat` | Meaning |
+|---|---|
+| `voxel_mm`, `step_s`, `steps`, `work` | How fine the calculation was; `work` in million voxels |
+| `chamber_c`, `chamber_source` | Air temperature, `option` or `assumed` |
+| `filament`, `data` | The filament with the most plastic. Its heat data is used for all the plastic |
+| `below_mean_c`, `below_hottest_c` | Temperature of the plastic when the next layer goes on it: mean, and the hottest layer |
+| `soft_c` | The limit: the glass temperature or the plate temperature, the higher one, plus 10 °C |
+| `bond` | Time that the bond between two layers stays above the glass temperature: `median_s`, `p10_s`, and the shortest layer. Only a value, not a risk. It is not reliable if the plate is almost as hot as the glass temperature |
+| `risks`, `count` | R3 `soft_layer`, medium confidence. `in_fast`: the `fast` mode found a short layer there too |
+| `only_fast` | Short layers of the `fast` mode that the heat calculation does not confirm (first and last layer) |
 
 ## “No route to host” on macOS
 
@@ -263,6 +298,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `scripts/represet.py PROJECT.3mf MACHINE PROCESS FILAMENT` | Prints the overrides that move a project to other presets |
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |
 | `scripts/compare.py PRINT ... [--only NAMES] [--skip NAMES] [--want …] [--plate N] [--record FILE] [--list]` | Finds which algorithms make a print better: each alone, then the good ones together, all with the hard checks. PRINT is a project (it is sliced, without a prime tower) or sliced G-code (nothing is sliced; only the G-code algorithms). `--list` shows the algorithms. Adds each result to `runs/algorithms.jsonl`. Exit 0 all compared, 2 one print could not be |
+| `scripts/simulate.py FILE [--estimate] [--here]` | The `accurate` mode: refer to the section above |
 | `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
 | `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |
 | `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--rh V] [--ams-rh V] [--effect E] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks (see above). `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 no check failed, 1 a check failed, 2 the file could not be examined |

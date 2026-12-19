@@ -16,6 +16,11 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   `filament_max_volumetric_speed` / bead area (layer height and line width), for the slowest filament that prints. Then:
   report the real speeds, do not slice candidates that differ only above the limit, and calculate the `finish` part of
   `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
+  - `accurate` mode: step 6 (heat, `scripts/simulate.py`) is done. Next is step 7: shrinkage, then gravity, then the force of the nozzle.
+  - Print a 5 mm tower, 30 layers, in PLA. `accurate` says that it stays soft (about 155 °C below the nozzle). The limit needs a real result.
+  - Measure the air temperature in the printer during a print. Now it is an estimate from the plate temperature.
+- `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
+
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.

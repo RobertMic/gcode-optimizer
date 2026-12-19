@@ -4,6 +4,7 @@
 //! material, with low confidence) or `off` (it changes no score and gives no risk).
 
 use crate::heat::HeatData;
+use crate::shape::ShapeData;
 use crate::EmbeddedConfig;
 use serde::Serialize;
 use serde_json::Value;
@@ -223,6 +224,11 @@ impl Material {
             conductivity: get("conductivity")?,
             glass_temperature: get("glass_temperature")?,
         })
+    }
+
+    /// Data for the movement of the plastic, for the `accurate` mode only.
+    pub fn shape(&self) -> Option<ShapeData> {
+        serde_json::from_value(self.effects.get("shrinkage").filter(|_| self.is_on("shrinkage"))?.data.clone()).ok()
     }
 
     /// A moisture value at a humidity: on the line between the two measured points, and constant outside them.

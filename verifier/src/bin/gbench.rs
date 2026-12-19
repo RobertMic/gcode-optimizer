@@ -29,6 +29,7 @@
 //!   --voxel MM        size of a voxel: 0.1 to 0.5 (default 0.2); voxels of half the size take 32 times as long
 //!   --chamber C       temperature of the air in the printer (default: calculated from the plate and the chamber fan)
 //!   --room C          temperature around the printer (default 23)
+//!   --without STEPS   do not calculate these: shrinkage, gravity, force (with commas between them)
 //!   --minutes N       do not start if the estimate is longer, and stop after this time (default 30)
 //!   --cores N         threads (default: all in CI, 2 outside)
 //!   --speed N         million voxels for each second and core, from the record of real run times
@@ -59,6 +60,7 @@ struct Args {
     voxel: f64,
     chamber: Option<f64>,
     room: f64,
+    without: Vec<String>,
     minutes: f64,
     cores: Option<usize>,
     speed: f64,
@@ -87,6 +89,7 @@ fn parse_args() -> Result<Args, String> {
         voxel: 0.2,
         chamber: None,
         room: verifier::heat::ROOM,
+        without: Vec::new(),
         minutes: 30.0,
         cores: None,
         speed: verifier::heat::SPEED / 1e6,
@@ -138,6 +141,12 @@ fn parse_args() -> Result<Args, String> {
             "--estimate" => a.estimate = true,
             "--accurate" => a.accurate = true,
             "--here" => a.here = true,
+            "--without" => {
+                a.without = val(&s)?.split(',').map(|v| v.trim().to_string()).collect();
+                if let Some(bad) = a.without.iter().find(|v| !verifier::shape::STEPS.contains(&v.as_str())) {
+                    return Err(format!("--without {bad}: use {}", verifier::shape::STEPS.join(", ")));
+                }
+            }
             "--voxel" | "--chamber" | "--room" | "--minutes" | "--cores" | "--speed" => {
                 let v: f64 = val(&s)?.parse().map_err(|_| format!("{s} needs a number"))?;
                 let (low, high) = match s.as_str() {
@@ -272,7 +281,7 @@ fn main() -> ExitCode {
             if !e.is_empty() {
                 eprintln!("error: {e}");
             }
-            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(31).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(32).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
             return ExitCode::from(2);
         }
     };
@@ -434,7 +443,7 @@ fn main() -> ExitCode {
     out["materials"] = serde_json::json!(materials);
     out["risks"] = serde_json::json!(risks);
     if a.estimate || a.accurate {
-        match heat_part(&a, &cand, &lim, &materials, &short_layers(&facts, &lim)) {
+        match heat_part(&a, &cand, &lim, &materials, &facts, &text, &mut out) {
             Ok((name, value)) => out[name] = value,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -456,7 +465,7 @@ fn main() -> ExitCode {
 }
 
 /// The estimate, or the accurate mode: name and value for the report.
-fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], short: &[(i32, i32, i32)]) -> Result<(&'static str, serde_json::Value), String> {
+fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], facts: &Facts, text: &str, out: &mut serde_json::Value) -> Result<(&'static str, serde_json::Value), String> {
     let (prog, timing) = (&cand.program, &cand.timing);
     let cores = cores(a);
     let mut sizes = verifier::heat::SIZES.to_vec();
@@ -480,7 +489,8 @@ fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], sh
     }
     let o = HeatOptions { voxel: a.voxel, cores, chamber: a.chamber, room: a.room, max_seconds: a.minutes * 60.0 };
     let began = std::time::Instant::now();
-    let h = heat(prog, timing, lim, materials, short, &o)?;
+    let mut plan = Some(verifier::shape::Plan::new(prog, lim)?);
+    let h = heat(prog, timing, lim, materials, &short_layers(facts, lim), &o, &mut plan)?;
     let seconds = began.elapsed().as_secs_f64();
     println!("\naccurate mode, voxel {} mm: heat data of filament {}, air {:.0} °C, {:.0} to {:.0} ({})", h.voxel_mm, h.filament, h.chamber_c, h.chamber_range_c[0], h.chamber_range_c[1], h.chamber_source);
     for w in &h.warnings {
@@ -497,7 +507,47 @@ fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], sh
     }
     // The run time is not in the report: the same print must always give the same report.
     eprintln!("run time {seconds:.2} s, {cores} cores, work {:.0} million voxels", h.work / 1e6);
+    out["shape"] = serde_json::json!(shape_part(a, cand, lim, materials, facts, text, &h, &plan.expect("a plan"), began)?);
     Ok(("heat", serde_json::json!(h)))
+}
+
+/// The movement of the plastic: shrinkage, gravity and force of the nozzle.
+#[allow(clippy::too_many_arguments)]
+fn shape_part(
+    a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], facts: &Facts, text: &str, heat: &Heat, plan: &verifier::shape::Plan,
+    began: std::time::Instant,
+) -> Result<Option<verifier::shape::Shape>, String> {
+    use verifier::shape::{shape, Input};
+    let Some((m, data)) = materials.iter().find(|m| m.filament == heat.filament).and_then(|m| Some((m, m.shape()?))) else {
+        println!("movement of the plastic: not calculated, because shrinkage is off for filament {}", heat.filament);
+        return Ok(None);
+    };
+    let mut without = a.without.clone();
+    if !m.is_on("sag") && !without.iter().any(|w| w == "gravity") {
+        without.push("gravity".into());
+    }
+    let until = began + std::time::Duration::from_secs_f64(a.minutes * 60.0);
+    let start = std::time::Instant::now();
+    let s = shape(&Input { text, prog: &cand.program, timing: &cand.timing, lim, tip: a.tip, facts, heat, data: &data, without: &without, until }, plan)?;
+    println!("movement of the plastic (low confidence){}:", if without.is_empty() { String::new() } else { format!(", without {}", without.join(", ")) });
+    if let Some(w) = &s.warp {
+        println!("    plate: tension {:.2} MPa (bond {:.2} MPa), {:.0} of {:.0} mm² loose, lift {:.2} mm", w.plate_tension_mpa, w.plate_bond_mpa, w.loose_mm2, w.foot_mm2, w.lift_mm);
+    }
+    if let Some(c) = s.curl.iter().max_by(|a, b| a.lift_mm.total_cmp(&b.lift_mm)) {
+        println!("    overhangs: the edge goes up {:.3} mm at layer {} (limit {:.3} mm)", c.lift_mm, c.layer, c.limit_mm);
+    }
+    if let Some(g) = s.sag.first() {
+        println!("    beads without support: {:.1} mm long, sag {:.2} mm at layer {}", g.length_mm, g.sag_mm, g.layer);
+    }
+    if let Some(f) = &s.force {
+        print!("    nozzle: {} moves touch plastic that moved up, force {:.1} N", f.hits, f.most_n);
+        println!("{}", f.feet.first().map_or(String::new(), |x| format!("; the weakest part holds {:.0} N", x.holds_n)));
+    }
+    for r in &s.risks {
+        println!("{} {}: {:.2} {} (limit {:.2}), layer {}, confidence {}", r.risk, r.kind, r.value, r.unit, r.limit, r.layer, r.confidence.word());
+    }
+    eprintln!("run time of the movement {:.2} s, work {:.0} million blocks", start.elapsed().as_secs_f64(), s.work / 1e6);
+    Ok(Some(s))
 }
 
 fn print_checks(c: &Checks) {

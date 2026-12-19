@@ -209,6 +209,11 @@ impl Facts {
     pub fn tools(&self) -> Vec<i32> {
         self.plastic.keys().copied().collect()
     }
+
+    /// The longest bridges. An overhang is not here: the bead at its side holds it. First event and length (mm).
+    pub(crate) fn hangs(&self) -> impl Iterator<Item = (usize, f64)> {
+        self.hangs.iter().filter(|h| h.kind == "long_bridge").map(|h| (h.event, h.value))
+    }
 }
 
 /// A run through open air.

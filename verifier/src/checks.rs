@@ -11,6 +11,7 @@ use crate::machine::{Event, Move, MoveKind, Program, Section};
 use crate::planner::{Thermal, Timing};
 use crate::report::Report;
 use crate::risks::{Facts, Ground, Touch, Watch};
+use crate::shape::Moved;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -155,6 +156,43 @@ pub fn check(text: &str, prog: &Program, timing: &Timing, report: &Report, lim: 
     let facts = std::mem::replace(&mut run.watch, Watch::new("", prog, timing, lim)).finish();
     let corners = run.corners.clone();
     (run.finish(compared), facts, corners)
+}
+
+/// A place where C1 or C2 find plastic only because it moved up.
+pub(crate) struct MovedHit {
+    pub check: usize,
+    pub event: usize,
+    pub object: i32,
+    pub position: [f64; 3],
+    pub over: f64,
+    pub limit: f64,
+}
+
+/// C1 and C2 again, with the plastic at its calculated height (spec 7.1). Moves that the normal checks find too are not in the list.
+pub(crate) fn moved_hits(text: &str, prog: &Program, timing: &Timing, lim: &Limits, tip: f64, moved: &Moved) -> Vec<MovedHit> {
+    let mut run = Run::new(text, prog, timing, lim, None);
+    run.tip = tip;
+    let mut map = Map::new(prog, lim.space.size);
+    let mut path = Path { id: 0, on_something: true, start: 0 };
+    let mut out = Vec::new();
+    let still = |_: f64, _: f64, _: f64| 0.0;
+    for (i, ev) in prog.events.iter().enumerate() {
+        let Event::Move(m) = ev else { continue };
+        let (z, most) = (Seg::of(m).min_z(), moved.most(i));
+        if m.section != Section::Start && m.from != m.to && most > TOUCH && map.max + most > z + TOUCH {
+            let lift = |x: f64, y: f64, h: f64| moved.lift(i, x, y, h);
+            let mut add = |check: usize, limit: f64, hit: Option<Hit>, normal: &dyn Fn() -> Option<Hit>| {
+                if let Some(h) = hit.filter(|_| normal().is_none()) {
+                    out.push(MovedHit { check, event: i, object: m.object, position: [h.x, h.y, z], over: h.over, limit });
+                }
+            };
+            add(1, TOUCH, run.nozzle(m, &map, most, lift), &|| run.nozzle(m, &map, 0.0, still));
+            let (r, up) = (lim.head_radius, run.head());
+            add(2, TOUCH, run.highest(m, &map, r, up, false, most, lift), &|| run.highest(m, &map, r, up, false, 0.0, still));
+        }
+        run.lay(i, m, &mut map, &mut path);
+    }
+    out
 }
 
 pub(crate) fn aux_role(role: &str) -> bool {
@@ -658,62 +696,78 @@ impl<'a> Run<'a> {
 
     /// C1 to C4: with the plastic that is there before this move.
     fn collisions(&mut self, i: usize, m: &Move, map: &Map) {
-        let s = Seg::of(m);
-        let z = s.min_z();
+        let z = Seg::of(m).min_z();
         if map.max <= z + TOUCH || m.from == m.to {
             return;
         }
-        let head = self.lim.nozzle_height - 1.0;
-        let tip = self.tip.max(self.lim.nozzle_diameter) + MARGIN;
-        let mut hit: Option<Hit> = None;
-        // the nozzle: a flat tip, then a 45° cone up to the toolhead
-        map.higher(&s, tip + head, z + TOUCH, |c, t, d| {
-            let z = s.z_near(tip, t, d.min(tip));
-            let h = map.cells[c].height as f64;
-            let over = h - z - (d - tip).max(0.0);
-            if over > TOUCH && hit.as_ref().is_none_or(|w| over > w.over) {
-                let (x, y) = map.centre(c);
-                hit = Some(Hit { over, x, y, line: map.cells[c].line });
-            }
-        });
         // Bambu's start code cleans the nozzle on the plate, on the end of its own purge line
         let wipe = |h: &Hit| m.section == Section::Start && h.line <= self.start_end && self.is_own_code(m);
-        if let Some(h) = hit.filter(|h| !wipe(h)) {
+        if let Some(h) = self.nozzle(m, map, 0.0, |_, _, _| 0.0).filter(|h| !wipe(h)) {
             self.find(1, Outcome::Fail, "nozzle", i, [h.x, h.y, z], (h.over, TOUCH, "mm"), Some(h.line));
         }
         let space = self.lim.space.clone();
-        let highest = |r: f64, up: f64, rod: bool| -> Option<Hit> {
-            let mut hit: Option<Hit> = None;
-            let area = if rod {
-                // the rods are as wide as the printer: a band along X
-                Seg { a: [map.x0, s.a[1].min(s.b[1]), z], b: [map.x0 + map.nx as f64 * CELL, s.a[1].min(s.b[1]), z] }
-            } else {
-                s
-            };
-            let more = if rod { (s.a[1] - s.b[1]).abs() } else { 0.0 };
-            map.higher(&area, r + more, z + up, |c, t, d| {
-                let (x, y) = map.centre(c);
-                if rod && (y < s.a[1].min(s.b[1]) - r || y > s.a[1].max(s.b[1]) + r) {
-                    return;
-                }
-                let z = if rod { z } else { s.z_near(r, t, d) };
-                let over = map.cells[c].height as f64 - z - up;
-                if over > TOUCH && hit.as_ref().is_none_or(|w| over > w.over) {
-                    hit = Some(Hit { over, x, y, line: map.cells[c].line });
-                }
-            });
-            hit
-        };
         let found = [
-            (2, "toolhead", highest(self.lim.head_radius, head, false)),
-            (3, "rods", highest(space.rod_distance, space.rod_height, true)),
-            (4, "lid", highest(1000.0, space.lid_height, false)),
+            (2, "toolhead", self.highest(m, map, self.lim.head_radius, self.head(), false, 0.0, |_, _, _| 0.0)),
+            (3, "rods", self.highest(m, map, space.rod_distance, space.rod_height, true, 0.0, |_, _, _| 0.0)),
+            (4, "lid", self.highest(m, map, 1000.0, space.lid_height, false, 0.0, |_, _, _| 0.0)),
         ];
         for (n, kind, hit) in found {
             if let Some(h) = hit {
                 self.find(n, Outcome::Fail, kind, i, [h.x, h.y, z], (h.over, 0.0, "mm"), Some(h.line));
             }
         }
+    }
+
+    /// Height of the toolhead above the tip of the nozzle.
+    fn head(&self) -> f64 {
+        self.lim.nozzle_height - 1.0
+    }
+
+    /// The plastic that is most in the way of the nozzle: a flat tip, then a 45° cone up to the toolhead.
+    /// `lift`: how much the plastic moved up, by place and height, at most `most`.
+    fn nozzle(&self, m: &Move, map: &Map, most: f64, lift: impl Fn(f64, f64, f64) -> f64) -> Option<Hit> {
+        let s = Seg::of(m);
+        let z = s.min_z();
+        let tip = self.tip.max(self.lim.nozzle_diameter) + MARGIN;
+        let mut hit: Option<Hit> = None;
+        map.higher(&s, tip + self.head(), z + TOUCH - most, |c, t, d| {
+            let z = s.z_near(tip, t, d.min(tip));
+            let h = map.cells[c].height as f64;
+            let (x, y) = map.centre(c);
+            let over = h + lift(x, y, h) - z - (d - tip).max(0.0);
+            if over > TOUCH && hit.as_ref().is_none_or(|w| over > w.over) {
+                hit = Some(Hit { over, x, y, line: map.cells[c].line });
+            }
+        });
+        hit
+    }
+
+    /// The highest plastic within `r` of the move that is more than `up` above the nozzle tip.
+    #[allow(clippy::too_many_arguments)]
+    fn highest(&self, m: &Move, map: &Map, r: f64, up: f64, rod: bool, most: f64, lift: impl Fn(f64, f64, f64) -> f64) -> Option<Hit> {
+        let s = Seg::of(m);
+        let z = s.min_z();
+        let mut hit: Option<Hit> = None;
+        let area = if rod {
+            // the rods are as wide as the printer: a band along X
+            Seg { a: [map.x0, s.a[1].min(s.b[1]), z], b: [map.x0 + map.nx as f64 * CELL, s.a[1].min(s.b[1]), z] }
+        } else {
+            s
+        };
+        let more = if rod { (s.a[1] - s.b[1]).abs() } else { 0.0 };
+        map.higher(&area, r + more, z + up - most, |c, t, d| {
+            let (x, y) = map.centre(c);
+            if rod && (y < s.a[1].min(s.b[1]) - r || y > s.a[1].max(s.b[1]) + r) {
+                return;
+            }
+            let z = if rod { z } else { s.z_near(r, t, d) };
+            let h = map.cells[c].height as f64;
+            let over = h + lift(x, y, h) - z - up;
+            if over > TOUCH && hit.as_ref().is_none_or(|w| over > w.over) {
+                hit = Some(Hit { over, x, y, line: map.cells[c].line });
+            }
+        });
+        hit
     }
 
     /// Put the bead down, and C9.

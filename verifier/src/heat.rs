@@ -11,6 +11,7 @@
 
 use crate::checks::aux_role;
 use crate::risks::Confidence;
+use crate::shape::Plan;
 use crate::*;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -19,8 +20,8 @@ use std::collections::BTreeMap;
 /// Full fan: Farh and Gribniak, Materials 18 (2025) 4537, the value during the print.
 /// No fan: an estimate. Air that rises along a wall of 2 mm takes about 25, radiation at 150 °C about 12. The test with
 /// the wall of Seppala and Migler agrees with 30 to 60 (docs/findings/simulator.md).
-const TO_AIR: f64 = 72.0;
-const TO_STILL_AIR: f64 = 35.0;
+pub(crate) const TO_AIR: f64 = 72.0;
+pub(crate) const TO_STILL_AIR: f64 = 35.0;
 /// The same for the high, colder part below: 10 for the air and 10 for radiation (estimate).
 const TO_AIR_BELOW: f64 = 20.0;
 /// Height of the part of the print that has small voxels (mm).
@@ -125,6 +126,11 @@ pub struct Heat {
     /// Filament that gives the heat data.
     pub filament: i32,
     pub data: HeatData,
+    /// The plate (°C).
+    pub plate_c: f64,
+    /// Temperature that the beads of each layer find below them: (object, layer).
+    #[serde(skip)]
+    pub found: BTreeMap<(i32, i32), f64>,
     /// Temperature of the layer below when the next bead comes (°C): mean of the print, and the hottest layer.
     pub below_mean_c: f64,
     pub below_hottest_c: f64,
@@ -325,6 +331,17 @@ impl Sim {
         }
         let b = (z / BLOCK * self.by + y / BLOCK) * self.bx + x / BLOCK;
         self.block_fill.get(b).map_or((0.0, 0.0), |f| (self.block_temp[b], *f))
+    }
+
+    /// Give the temperatures to the calculation of the movement.
+    fn show(&self, plan: &mut Plan, bbox: &BBox) {
+        plan.look(|x, y, z| {
+            let cell = [(x - bbox.x0) / self.s + 1.0, (y - bbox.y0) / self.s + 1.0, z / self.s].map(|v| v as usize);
+            if cell[0] >= self.nx || cell[1] >= self.ny || cell[2] >= self.base + self.nz {
+                return None;
+            }
+            Some(self.at(cell[0], cell[1], cell[2])).filter(|v| v.1 > 0.0).map(|v| v.0)
+        });
     }
 
     fn put(&mut self, x: usize, y: usize, z: usize, part: f32, temp: f32) {
@@ -633,7 +650,7 @@ impl Sim {
     }
 }
 
-fn height_parts(z0: f64, z1: f64, s: f64) -> Vec<(usize, f64)> {
+pub(crate) fn height_parts(z0: f64, z1: f64, s: f64) -> Vec<(usize, f64)> {
     let (z0, z1) = (z0.max(0.0), z1.max(1e-3));
     let all = (z1 - z0).max(1e-9);
     let (a, b) = (((z0 + 1e-6) / s) as usize, ((z1 - 1e-6) / s) as usize);
@@ -710,7 +727,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// All beads of the print in their order of time. `below` gets the temperature that each bead finds.
-    fn run(&self, sim: &mut Sim, bbox: &BBox, below: &mut BTreeMap<(i32, i32), Below>) -> Result<Done, String> {
+    fn run(&self, sim: &mut Sim, bbox: &BBox, below: &mut BTreeMap<(i32, i32), Below>, plan: &mut Option<Plan>) -> Result<Done, String> {
         let (s, d) = (self.o.voxel, &self.data);
         let dt = s * s / (8.0 * d.diffusivity());
         let to_air = |h: f64| (h * dt / (d.density * d.specific_heat * s * 1e-3)) as f32;
@@ -775,10 +792,16 @@ impl Run<'_> {
             }
             plastic += m.de * self.lim.filament_area(m.tool);
             clock = Some(end);
+            if let Some(p) = plan.as_mut().filter(|p| p.ends[p.groups()] == i && p.groups() + 1 < p.ends.len()) {
+                sim.show(p, bbox);
+            }
         }
         // The bonds of the last layers need some more time.
         for _ in 0..(AFTER / dt) as u64 {
             sim.step(&r, dt, self.o.cores);
+        }
+        if let Some(p) = plan {
+            sim.show(p, bbox);
         }
         Ok(Done { plastic, chamber: [sum / f64::max(printing, 1e-9), low, high] })
     }
@@ -869,7 +892,7 @@ pub fn estimate(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Mate
     let one = |&voxel: &f64| {
         let o = HeatOptions { voxel, cores: 1, chamber: None, room: ROOM, max_seconds: f64::MAX };
         let mut sim = Sim::new(&bbox, voxel, WINDOW, data.glass_temperature, true);
-        Run { prog, timing, lim, data, o }.run(&mut sim, &bbox, &mut BTreeMap::new())?;
+        Run { prog, timing, lim, data, o }.run(&mut sim, &bbox, &mut BTreeMap::new(), &mut None)?;
         let blocks = sim.bx * sim.by * (sim.top / BLOCK + 1);
         let memory = (sim.plane * sim.nz * 7 + blocks * 5) as f64 * 4.0 / 1e6;
         Ok(Estimate { voxel_mm: voxel, steps: sim.steps, work: sim.work, seconds: sim.work / speed, memory_mb: memory })
@@ -877,13 +900,13 @@ pub fn estimate(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Mate
     sizes.iter().map(one).collect()
 }
 
-/// `short`: the layers with the risk R3 in the `fast` mode (object, first layer, last layer).
-pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material], short: &[(i32, i32, i32)], o: &HeatOptions) -> Result<Heat, String> {
+/// `plan` gets the temperatures for the calculation of the movement. `short`: the layers with the risk R3 in the `fast` mode (object, first layer, last layer).
+pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material], short: &[(i32, i32, i32)], o: &HeatOptions, plan: &mut Option<Plan>) -> Result<Heat, String> {
     let (filament, data, mut warnings) = pick(materials, prog)?;
     let bbox = bounds(prog)?;
     let mut sim = Sim::new(&bbox, o.voxel, WINDOW, data.glass_temperature, false);
     let mut below = BTreeMap::new();
-    let done = Run { prog, timing, lim, data, o: o.clone() }.run(&mut sim, &bbox, &mut below)?;
+    let done = Run { prog, timing, lim, data, o: o.clone() }.run(&mut sim, &bbox, &mut below, plan)?;
     let bond = sim.bond_result();
     if o.chamber.is_none() {
         warnings.push("temperature in the chamber: calculated from the plate and the chamber fan, not measured".into());
@@ -934,6 +957,8 @@ pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material
         chamber_source: if o.chamber.is_some() { "option" } else { "calculated" },
         filament,
         data,
+        plate_c: bed(prog),
+        found: below.iter().map(|(k, b)| (*k, b.sum / b.weight)).collect(),
         below_mean_c: sum / f64::max(weight, 1e-9),
         below_hottest_c: hottest,
         soft_c: limit,

@@ -21,6 +21,8 @@ pub mod raster;
 pub mod report;
 pub mod risks;
 pub mod scores;
+pub mod shape;
+pub mod solid;
 
 pub use checks::{check, Checks, Outcome, RefFacts};
 pub use config::{EmbeddedConfig, Limits};

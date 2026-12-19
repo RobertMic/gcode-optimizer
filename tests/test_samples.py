@@ -152,14 +152,19 @@ class Odd(Pipeline):
         tall, two = self.out('tall.3mf'), self.out('two.3mf')
         ap.fresh_project([('tower', '#FFFFFF', *helpers.box(0, 0, 0, 12, 12, 120))], 0.4, tall, 'tower', [])
         ap.fresh_project([('block', '#FFFFFF', *helpers.box(0, 0, 0, 20, 20, 8))], 0.4, self.out('one.3mf'), 'block', [])
+        # a second object, not a second copy of the first one; the setting of the plate is stronger than the global one
         def again(m):
-            item = re.search(r'<item [^>]*/>', m).group(0)
+            thing = re.search(r'  <object id="2".*?</object>\n', m, re.S).group(0)
+            item = re.search(r' *<item [^>]*/>\n', m).group(0)
             t = re.search(r'transform="([^"]+)"', item).group(1).split(); t[9] = str(float(t[9]) + 90)
-            copy = re.sub(r'transform="[^"]+"', 'transform="' + ' '.join(t) + '"', item)
-            return m.replace(item, item + re.sub(r' p:UUID="[^"]*"', '', copy))
+            copy = re.sub(r'transform="[^"]+"', 'transform="' + ' '.join(t) + '"', item).replace('objectid="2"', 'objectid="3"')
+            return m.replace(thing, thing + thing.replace('id="2"', 'id="3"', 1)).replace(item, item + copy)
         def listed(m):
-            one = re.search(r'<model_instance>.*?</model_instance>', m, re.S).group(0)
-            return m.replace(one, one + re.sub(r'(key="i(?:nstance|dentify)_id" value=")(\d+)', lambda k: k[1] + str(int(k[2]) + 1), one))
+            thing = re.search(r'  <object id="2".*?</object>\n', m, re.S).group(0)
+            one = re.search(r' *<model_instance>.*?</model_instance>\n', m, re.S).group(0)
+            two = one.replace('"object_id" value="2"', '"object_id" value="3"').replace('value="102"', 'value="103"')
+            return (m.replace(thing, thing + thing.replace('id="2"', 'id="3"', 1))
+                    .replace(one, '    <metadata key="print_sequence" value="by object"/>\n' + one + two))
         with zipfile.ZipFile(self.out('one.3mf')) as zi, zipfile.ZipFile(two, 'w') as zo:
             for n in zi.namelist():
                 d = zi.read(n)

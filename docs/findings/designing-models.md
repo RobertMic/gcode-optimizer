@@ -4,8 +4,8 @@ Back to [FINDINGS.md](../FINDINGS.md).
 
 ## Our tool (2026-12-19)
 
-- The LLM writes a build123d script. `cad/design.py` checks it. No part from it has been printed yet, so the gaps in the
-  skill (0.2 mm tight, 0.4 mm easy) are first values, not results.
+- The LLM writes a build123d script. `cad/design.py` checks it. The first printed part was a fit test: see below. The
+  gaps in the skill (0.2 mm tight, 0.4 mm easy) are still first values.
 - `scripts/` stays without packages. `uv` keeps Python 3.12 and the packages in `cad/.venv` (452 MB).
 - build123d 0.15 does not install VTK. The pictures come from our own numpy and Pillow code.
 - Measured on the Mac: the first import of build123d took 36 s. After that a check takes about 2.7 s, or 4.1 s with pictures.
@@ -26,14 +26,29 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - A fit test can load the full model script and cut a piece from it. Then both always have the same sizes.
 - A spoken tape size is rounded ("about 1 cm"). Compare it with a ratio in a photo: distance between two holes divided by
   the hole width does not need a scale. Here the photo showed an error of 2 mm in the spoken sizes.
-- When a hole distance is not sure, make one pin round and one pin flat on its sides. The flat pin still holds the height.
-- Put gauge pins in the fit test, each 0.5 mm thicker. The user finds the hole width without a calliper. Make each pin loose,
-  with its own grip: in a row on one bar, the other pins hit the wall and no pin goes in. Check a gauge in use too, with
-  the machine around it, not only its shape.
+- When a hole distance is not sure, make one pin round and one pin narrow. Do not cut the sides of a round pin flat: its corners
+  stay on the circle and touch the hole almost immediately (9.2 mm pin, 1.5 mm cut from each side, 9.6 mm hole: only 0.3 mm of
+  play). Use the area that two circles share, one moved `play` to the left and one to the right. It has the full `play`, and
+  0.8 mm costs only 0.07 mm of height on each side. Check it: move the pin by `play` and look for overlap.
+- Put gauge pins in the fit test, each 0.5 mm thicker (0.2 mm is better for a press fit: 0.5 left the size open). The user
+  finds the hole width without a calliper. Make each pin loose, with its own grip: in a row on one bar, the other pins hit the
+  wall and no pin goes in. Check a gauge in use too, with the machine around it, not only its shape.
 - A split pin that prints on its side has a slot that is open on two sides. `--supports auto` gives support from the plate
   only, so the upper half of the pin had none. `--supports everywhere` gave support in the slot. Not printed yet.
 - Print the fit test in the same plastic as the final part. The preset for Bambu ABS has `filament_shrink` 100%, so the
   slicer does not correct shrinkage, and a size that fits in PLA can be different in ABS.
+
+## Fit test of the first part (printed 2026-12-19)
+
+Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pieces by hand. Nobody measured them.
+
+- A round seat with 0.5 mm of gap on each side of a 70 to 74 mm cup: "perfect".
+- The gauge pin of 9.5 mm went into the hole a little loose. The pin of 10 mm did not go in. So the hole is about 9.6 to 9.7 mm.
+  The tape said 10, the calliper photo 9.
+- Two pins 32.5 mm apart went in only with force: the holes are farther apart. The sharpest photo gives distance / hole width
+  = 3.49, thus 33.5 to 34 mm. A blurred photo gave 3.61 to 3.67. Use the sharpest photo, and measure along the line through
+  both holes. The new distance (33.8) is not printed yet.
+- A gauge pin gives the scale for such a ratio. Together they replace a calliper.
 
 ## Other ways (read on the web, 2026-12-19; not tried)
 

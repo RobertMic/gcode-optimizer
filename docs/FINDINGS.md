@@ -17,7 +17,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.
-- Designing models: print the first part that came from `cad/design.py` and record the gaps that fit.
+- Designing models: the first fit test is printed and recorded. Print the full part, and record the press fit of the split pins.
 - CI ideas are in [CI.md](CI.md).
 
 ## Topics

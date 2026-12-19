@@ -106,6 +106,20 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 - Once on the user's Mac, a `stock_0.6` slice stopped with no CPU use for 30 minutes and the tests waited. Since
   2026-12-19 each slice stops after 10 minutes with a clear error (`SLICE_TIMEOUT` in `scripts/make_print.py`).
 
+## One job per sample, then per level (measured 2026-12-19)
+
+| Run | Jobs | Total, to the end of `gate` | Longest job | All jobs together |
+|---|---|---|---|---|
+| 50502451040 | one for everything | 377 s | | |
+| dd5c21a | one per sample | 303 s | 287 s | |
+| b0fe573 | one per sample | 272 s | 249 s | 14 min |
+| c770588 | one per sample and level | 152 s | 124 s | 21 min |
+
+- The split by level is one run. Its 13 test jobs all started 11 s after the run was made, so no job waited for a machine.
+- The free plan gives 20 Linux jobs at the same time, and one run uses up to 13. Two branches at once can wait.
+- The split by level uses about 50% more machine time. One cause: each job installs the slicer (18 to 30 s).
+- To see the waiting time of a run: `gh run view RUN_ID --json jobs,createdAt` and compare `startedAt` with `createdAt`.
+
 ## What we know about GitHub's rules
 
 - A required check must pass on the latest commit. A run that was started by hand adds its checks to the branch it was
@@ -116,14 +130,10 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 
 ## Possible optimizations, ideas and work to do
 
-None of this is started.
+Done on 2026-12-19: one job for each sample and level, caches for Bambu Studio and Rust, short runs for documentation,
+`look.py` pictures as a download, a time limit for each slice.
 
-- One job for each sample. Linux has enough machines. The longest sample then sets the time. The expected gain is not
-  measured, because the parts now compete for the same cores.
-- Keep Bambu Studio and the Rust build in a cache. Small gain: they take about 35 s together.
-- Fewer tests for small changes, for example documentation only. `gate` must still report a result, and no change to
-  code may pass without a full run.
-- Put the `look.py` pictures of the samples in the run as a download, so that nobody has to slice on the Mac to look at
-  them. The samples are public; nothing private may go in.
-- A time limit for each slice in `scripts/`, so that one slice that hangs gives a clear error.
-- Share the slices that the three levels of a sample have in common (see "To do next" in `docs/FINDINGS.md`).
+- Share the slices that the three levels of a sample have in common (see "To do next" in `docs/FINDINGS.md`). The levels
+  now run on different machines, so a shared slice must first go from one job to the others. The gain is not measured.
+- A sample job needs 48 to 124 s. The unusual input and swapping jobs need 84 to 93 s, so more jobs for the
+  samples alone cannot save much more.

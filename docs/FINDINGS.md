@@ -16,7 +16,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   from the shape only. Physical fit also remains unverified.
 - CI ideas are in [CI.md](CI.md).
 - Optional: the three levels of a sample slice the same stock, reference and filament-share files again (5 of 24
-  slicer runs per level). Sharing them would save slicer time, which is now the largest part.
+  slicer runs per level). On GitHub each level is its own job, so this would save time only after a change: see CI.md.
 
 ## Topics
 

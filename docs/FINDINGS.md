@@ -16,7 +16,6 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - Extend the scan to individual plates and object-level support overrides. A straight vertical path is
   only a first estimate. Test bridge spans and removal access separately. Physical fit remains unverified.
 
-- Run the full suite on GitHub with the faster tools, and compare its time with "Test time" (not done yet).
 - Split this file into a `findings/` folder with one file for each topic. It grows too large.
 - CI ideas are in [CI.md](CI.md).
 - Optional: the three levels of a sample slice the same stock, reference and filament-share files again (5 of 24

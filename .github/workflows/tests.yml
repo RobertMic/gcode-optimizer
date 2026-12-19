@@ -28,7 +28,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30         # a full run takes about 10; a slice that hangs has no limit of its own
+    timeout-minutes: 30         # a full run takes about 6;  a slice that hangs has no limit of its own
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

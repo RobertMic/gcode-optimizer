@@ -224,7 +224,7 @@ python3 tests/run.py --quick
 ```
 
 Everything that slices runs on GitHub, so that it does not slow this Mac down. It starts by itself for each branch that is
-pushed, and takes about 10 minutes. `main` takes only a commit that passed there and contains the latest `main`.
+pushed, and takes about 6 minutes. `main` takes only a commit that passed there and contains the latest `main`.
 The commands, the rules and what we know about it are in [CI.md](CI.md).
 
 If GitHub is down, `python3 tests/run.py --yes-the-meat-bag-said-its-ok` runs everything here. It uses all processor cores

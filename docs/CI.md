@@ -5,7 +5,7 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 
 ## How it works
 
-- `.github/workflows/tests.yml` runs the full suite on one Linux machine (`ubuntu-24.04`) in about 10 minutes.
+- `.github/workflows/tests.yml` runs the full suite on one Linux machine (`ubuntu-24.04`) in about 6 minutes.
 - It starts by itself when a branch is pushed. A newer push stops the older run of the same branch.
 - It does not run for `main`. `main` only takes commits that already passed on their branch.
 - It tests what is pushed, not what is only in your folder.
@@ -27,6 +27,8 @@ A GitHub ruleset protects `main`. There is no exception, also not for the owner:
 - The commit must have passed the check `gate`. The job `gate` passes only after a full run.
 - The push must be a fast-forward. So the branch must contain the latest `main`, and the run tested exactly what goes in.
 - Nobody can delete `main` or force a push to it.
+
+Tested on 2026-12-18: GitHub refused a push to `main` while the run was not finished ("Required status check "gate" is expected").
 
 There are no pull requests. After `gate` passed, push the same commit: `git push origin HEAD:main`.
 If another branch was merged first, GitHub refuses the push. Rebase on `origin/main`, push the branch and wait for a new run.
@@ -60,9 +62,11 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
 | branch 78ac566 | Linux | 559 s | 10 min |
 | `main` 98a04f2 | Mac | 571 s | 10 min 23 s |
 | `main` 98a04f2 | Linux | 451 s | 8 min 14 s |
+| branch a2cbcf0, faster `gbench` and `gopt` | Linux | 312 s | 5 min 43 s |
 
-- Linux was faster in both pairs, so the Mac workflow is gone. These runs do not have the faster `gbench` and `gopt`.
-- Last Linux run: sign 449 s, boarding pass 360 s, cup 346 s, swapping parts 148 s, unusual input 136 s, small
+- Linux was faster in both pairs, so the Mac workflow is gone. The last row is the only
+  run with the faster tools: one run, but each sample was faster (cup 307 s, boarding pass 300 s, sign 264 s).
+- Linux run of 98a04f2: sign 449 s, boarding pass 360 s, cup 346 s, swapping parts 148 s, unusual input 136 s, small
   letters 36 s. Installing Bambu Studio took 18 s and the Rust build 16 s. All parts ran side by side, so their sum is
   larger than the test step.
 - First pair: 6 of 9 sample results were the same on both systems. Boarding pass differed by 1 quality point and 1 s.

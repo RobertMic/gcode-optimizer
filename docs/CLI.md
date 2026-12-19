@@ -40,8 +40,8 @@ All other cases use `standard`. The [workflow](WORKFLOW.md#body-presets-and-supp
 `--keep` takes precedence over these process settings. Machine and filament limits still apply.
 
 Support mode `auto` keeps enabled or manual support settings. Otherwise, if the scan finds an overhang
-with a clear path to the bed, it uses `plate`. Mode `project` only reports what it found. Mode `off`
-disables support. Both `plate` and `everywhere` request normal automatic support at 40° with small
+with a clear path to the bed, it uses `plate`. An object with its own support setting keeps it, in each
+mode. Mode `project` only reports what it found. Mode `off` disables support. Both `plate` and `everywhere` request normal automatic support at 40° with small
 overhang removal off. Only `everywhere` allows this support to start on the model.
 
 On a slice failure, `autoprint.py`, `make_print.py` and `sweep.py` include relevant parameter errors
@@ -75,7 +75,8 @@ it looks close enough to it; clear passes only for clear. An STL without a colou
 | `stock`, `stock_means`, `saved_percent` | The time to compare with, what it stands for, and the saving |
 | `colour_matching`, `wrong_colours` | `match` or `any`; the parts that come out wrong: `filament`, `wanted`, `slot`, `printed_in`, `owned` (a spool that would do it, or null) |
 | `quality_score`, `strength_score`, `colour_score` | 0 to 100, to compare settings of one model only |
-| `detail_kept`, `detail_compared_with` | Detail left in the worst areas, 0 to 1, and against which slice. It can miss lost strokes: use `look.py` |
+| `detail_kept`, `detail_compared_with` | Detail left in the worst areas, 0 to 1, and against which slice. It scores edges and can miss lost strokes: see `lost_strokes` |
+| `lost_strokes` | Fine strokes of that slice that this file does not have: `lost_count`, `lost_mm2`, `lost_share` (of `detail_mm2`) and the five `largest` with bed `bounds_mm` and `area_mm2`. Only a warning, not part of the score. It does not find gaps that wider lines fill: use `look.py` |
 | `detail_regions` | Up to five 5 mm squares with the most changed edge samples. Each gives bed `bounds_mm`, a `description` and counts for `missing`, `extra`, `height` and `colour` |
 | `body`, `brim_type`, `brim_width` | Resolved preset and brim settings. Width is in mm and only applies when a brim is printed |
 | `support` | Requested `mode`, scan `recommendation` (none, plate, everywhere or unknown), `reason` if unavailable, project `enabled`, `type`, `plate_only`, sliced `volume_mm3` and `regions` |
@@ -89,6 +90,10 @@ Region bounds are `[min_x, min_y, max_x, max_y]` in bed millimetres. Each suppor
 `path` (plate or model), projected `area_mm2` and lowest `underside_z_mm`. For the largest eight,
 `support_z_mm` is the highest detected support extrusion within 1 mm below that underside in the
 bounding box, or null if unconfirmed. Smaller regions omit this field. Check coverage in Preview.
+`bridge_mm` is the longest straight span of a flat underside that has material at both ends of each line,
+or null if it is not such a bridge. `removal` tells how support can come out: `below` (it stands on the bed),
+`side` (at least half of one side is open), `narrow` (less than half) or `closed` (no straight way out).
+`object_settings` holds the support settings of the object itself, which win over the project's.
 
 Rebuild the Rust tools with `cargo build --release` in `verifier/` after updating. With `--ref`,
 `gbench` puts the separate model comparison under `compare.equivalence.model`. Its bounds use

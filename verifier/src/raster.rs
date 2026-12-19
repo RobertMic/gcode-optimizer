@@ -519,6 +519,25 @@ pub struct ModelDetail {
     pub detail_kept: f64,
     pub detail_kept_worst: f64,
     pub detail_regions: Vec<DetailRegion>,
+    pub strokes: Strokes,
+}
+
+/// Connected pieces of the reference's detail that the candidate does not have at all: see `lost_strokes`.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Strokes {
+    pub detail_mm2: f64,
+    pub lost_mm2: f64,
+    /// `lost_mm2` as a share of `detail_mm2`.
+    pub lost_share: f64,
+    pub lost_count: u64,
+    /// Bed bounds and area of the largest lost pieces.
+    pub largest: Vec<LostStroke>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LostStroke {
+    pub bounds_mm: [f64; 4],
+    pub area_mm2: f64,
 }
 
 /// Bounds in bed coordinates, and counts of differing edge samples in this tile.
@@ -551,6 +570,68 @@ fn surface(g: &Grid, model_only: bool) -> (&[i8], &[f32]) {
         }
     }
     (&g.top, &g.height)
+}
+
+/// Strokes of `a` that are not in `b`. `detail_kept` counts cells beside edges, so one lost stroke between many good
+/// ones hardly changes it, and lines that are only a little wider do. Here, as in look.py, a cell is lost only if no
+/// cell of `b` within one cell has its filament and height. Lost cells that touch make a piece. A piece counts only if
+/// it is at least 0.3 mm wide somewhere: a thinner one is the edge of a stroke that is still there.
+/// Detail is what is not the main surface: another filament than the most common one, or another height.
+pub fn lost_strokes(a: &Grid, b: &Grid, model_only: bool) -> Strokes {
+    let (nx, ny) = (a.nx, a.ny);
+    let (at, ah) = surface(a, model_only);
+    let (bt, bh) = surface(b, model_only);
+    let level = |h: f32| (h / SAME_HEIGHT).round() as i32;
+    let mut seen = std::collections::BTreeMap::new();
+    for i in (0..nx * ny).filter(|&i| at[i] >= 0) {
+        *seen.entry((at[i], level(ah[i]))).or_insert(0u64) += 1;
+    }
+    let Some((&(tool, lv), _)) = seen.iter().max_by_key(|e| *e.1) else {
+        return Strokes::default();
+    };
+    let detail = |i: usize| at[i] >= 0 && (at[i] != tool || (ah[i] - lv as f32 * SAME_HEIGHT).abs() > SAME_HEIGHT);
+    let around = |i: usize| {
+        let (x, y) = (i % nx, i / nx);
+        (y.saturating_sub(1)..(y + 2).min(ny)).flat_map(move |v| (x.saturating_sub(1)..(x + 2).min(nx)).map(move |u| v * nx + u))
+    };
+    let total = (0..nx * ny).filter(|&i| detail(i)).count() as f64;
+    let mut lost: Vec<bool> = (0..nx * ny)
+        .map(|i| detail(i) && !around(i).any(|k| bt[k] == at[i] && (bh[k] - ah[i]).abs() <= SAME_HEIGHT))
+        .collect();
+    let width = (0.3 / a.cell).round().max(1.0) as usize;
+    let wide: Vec<bool> = (0..nx * ny)
+        .map(|i| i % nx + width <= nx && i / nx + width <= ny && (0..width * width).all(|k| lost[i + k / width * nx + k % width]))
+        .collect();
+    let area = a.cell * a.cell;
+    let mut pieces = Vec::new();
+    for start in 0..nx * ny {
+        if !lost[start] {
+            continue;
+        }
+        lost[start] = false;
+        let (mut todo, mut cells, mut counts) = (vec![start], 0u64, false);
+        let (mut x0, mut y0, mut x1, mut y1) = (nx, ny, 0, 0);
+        while let Some(i) = todo.pop() {
+            cells += 1;
+            counts |= wide[i];
+            (x0, y0, x1, y1) = (x0.min(i % nx), y0.min(i / nx), x1.max(i % nx + 1), y1.max(i / nx + 1));
+            for k in around(i) {
+                if lost[k] {
+                    lost[k] = false;
+                    todo.push(k);
+                }
+            }
+        }
+        if counts {
+            let (px, py) = (|x: usize| a.bbox.x0 + x as f64 * a.cell, |y: usize| a.bbox.y0 + y as f64 * a.cell);
+            pieces.push(LostStroke { bounds_mm: [px(x0), py(y0), px(x1), py(y1)], area_mm2: cells as f64 * area });
+        }
+    }
+    pieces.sort_by(|x, y| y.area_mm2.total_cmp(&x.area_mm2));
+    let lost_mm2 = pieces.iter().fold(0.0, |s, p| s + p.area_mm2);
+    let lost_count = pieces.len() as u64;
+    pieces.truncate(5);
+    Strokes { detail_mm2: total * area, lost_mm2, lost_share: lost_mm2 / (total * area).max(1e-9), lost_count, largest: pieces }
 }
 
 fn detail_analysis(a: &Grid, b: &Grid, model_only: bool) -> ((f64, f64, u64), Vec<DetailRegion>) {
@@ -748,9 +829,10 @@ pub fn compare(a: &Grid, b: &Grid) -> Equivalence {
         ModelDetail {
             footprint_agreement: if union > 0 { common as f64 / union as f64 } else { 1.0 },
             detail_kept, detail_kept_worst, detail_regions,
+            strokes: lost_strokes(a, b, true),
         }
     } else {
-        ModelDetail { footprint_agreement, detail_kept: kept, detail_kept_worst: worst, detail_regions: regions }
+        ModelDetail { footprint_agreement, detail_kept: kept, detail_kept_worst: worst, detail_regions: regions, strokes: lost_strokes(a, b, false) }
     };
     Equivalence {
         model,
@@ -824,6 +906,34 @@ mod tests {
         let (a, wide, none) = (slab(0.4, 2.0), slab(0.5, 2.0), slab(0.0, 2.0));
         assert!(detail_kept(&a, &wide).0 > detail_kept(&a, &none).0);
         assert!(detail_kept(&a, &wide).0 < 1.0);
+    }
+
+    #[test]
+    fn one_lost_stroke_is_found_and_a_wider_one_is_not() {
+        let a = slab(0.4, 2.0);
+        let mut b = slab(0.8, 2.0);
+        assert_eq!(lost_strokes(&a, &b, false).lost_count, 0);
+        let wider = detail_kept(&a, &b).0;
+        b = slab(0.4, 2.0);
+        for y in 20..220 {
+            for x in 60..64 {
+                b.top[y * b.nx + x] = 0;
+            }
+        }
+        assert!(detail_kept(&a, &b).0 > wider, "the edge score likes a lost stroke more than wider ones");
+        let s = lost_strokes(&a, &b, false);
+        assert_eq!(s.lost_count, 1);
+        assert!((s.lost_share - 0.2).abs() < 1e-6 && (s.lost_mm2 - 8.0).abs() < 1e-6, "{s:?}");
+        assert!(s.largest[0].bounds_mm.iter().zip([6.0, 2.0, 6.4, 22.0]).all(|(p, q)| (p - q).abs() < 1e-6), "{s:?}");
+    }
+
+    #[test]
+    fn a_lost_raised_stroke_in_one_colour_is_found() {
+        let (mut a, mut b) = (slab(0.4, 2.6), slab(0.0, 2.0));
+        a.top.iter_mut().chain(&mut b.top).for_each(|t| *t = (*t).min(0));
+        let s = lost_strokes(&a, &b, false);
+        assert_eq!((s.lost_count, s.lost_share), (5, 1.0));
+        assert_eq!(lost_strokes(&a, &a, false).lost_count, 0);
     }
 
     #[test]

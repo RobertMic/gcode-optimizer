@@ -1,5 +1,5 @@
 """Read STL and 3MF meshes."""
-import re, struct, zipfile
+import math, re, struct, zipfile
 import xml.etree.ElementTree as ET
 
 from make_print import Failed
@@ -7,6 +7,8 @@ from make_print import Failed
 CORE = '{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}'
 PROD = '{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}'
 MAT = '{http://schemas.microsoft.com/3dmanufacturing/material/2015/02}'
+
+SUPPORT_KEYS = ('enable_support', 'support_type', 'support_on_build_plate_only')     # an object's own value wins
 
 
 def read_stl(path):
@@ -48,8 +50,11 @@ def apply(m, p):
     return tuple(p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j] + m[9 + j] for j in range(3))
 
 
-def read_plain_3mf(path):
-    """Parts [(name, colour or None, verts, faces)] of a standard 3MF, in world coordinates (mm)."""
+def read_plain_3mf(path, pick=None):
+    """Parts [(name, colour or None, verts, faces)] of a standard 3MF, in world coordinates (mm), and warnings.
+
+    pick(object id, n) selects the n-th copy of an object in the build (from 0). It returns None to leave the copy out,
+    or (the ids of its parts to leave out, a list that gets one entry for each part it adds, the entry)."""
     z = zipfile.ZipFile(path)
     names = {n.lstrip('/').lower(): n for n in z.namelist()}
     docs, warn = {}, []
@@ -81,7 +86,9 @@ def read_plain_3mf(path):
     def xf(s):
         return [float(v) for v in s.split()] if s else IDENT
 
-    def walk(p, oid, m, name, colour):
+    def walk(p, oid, m, name, colour, skip=()):
+        if oid in skip:
+            return
         _, col, obj = doc(p)
         o = obj.get(oid)
         if o is None:
@@ -109,14 +116,66 @@ def read_plain_3mf(path):
             if fs:
                 parts.append((name or f'part {len(parts) + 1}', colour, vs, fs))
         for c in o.iter(CORE + 'component'):
-            walk(c.get(PROD + 'path') or p, c.get('objectid'), mul(xf(c.get('transform')), m), name, colour)
+            walk(c.get(PROD + 'path') or p, c.get('objectid'), mul(xf(c.get('transform')), m), name, colour, skip)
 
     scale = [unit, 0, 0, 0, unit, 0, 0, 0, unit, 0, 0, 0]
+    copies = {}
     for it in r.iter(CORE + 'item'):
-        walk(it.get(PROD + 'path') or root, it.get('objectid'), mul(xf(it.get('transform')), scale), None, None)
+        oid = it.get('objectid')
+        n = copies[oid] = copies.get(oid, -1) + 1
+        chosen = pick(oid, n) if pick else ((), [], None)
+        if chosen is None or it.get('printable') == '0':
+            continue
+        skip, owners, entry = chosen
+        before = len(parts)
+        walk(it.get(PROD + 'path') or root, oid, mul(xf(it.get('transform')), scale), None, None, skip)
+        owners += [entry] * (len(parts) - before)
     if not parts:
         raise Failed(f'{path}: nothing to print in its <build>')
     return parts, warn
+
+
+def plate_origin(n, plates, width, depth):
+    """Where Bambu Studio puts plate n (from 1) of a project: rows of plates, a fifth of a plate apart."""
+    cols = math.ceil(math.sqrt(plates))
+    return (n - 1) % cols * width * 1.2, -((n - 1) // cols) * depth * 1.2
+
+
+def read_plate(path, plate, bed):
+    """What Bambu Studio prints on one plate: (parts in bed coordinates, the support settings of each part's object).
+
+    bed: its (width, depth). Raises Failed for what the meshes alone cannot show."""
+    with zipfile.ZipFile(path) as z:
+        name = 'Metadata/model_settings.config'
+        root = ET.fromstring(z.read(name)) if name in z.namelist() else ET.Element('config')
+    meta = lambda e: {m.get('key'): m.get('value') for m in e.findall('metadata')}
+    plates = [(meta(p).get('plater_id'), [meta(i) for i in p.findall('model_instance')]) for p in root.findall('plate')]
+    objects = {}
+    for o in root.findall('object'):
+        kinds = {p.get('id'): p.get('subtype', 'normal_part') for p in o.findall('part')}
+        own = {k: v for k, v in meta(o).items() if k in SUPPORT_KEYS}
+        objects[o.get('id')] = (kinds, own)
+    here = next((inst for n, inst in plates if n == str(plate)), None)
+    if len(plates) > 1 and here is None:
+        raise Failed(f'plate {plate} is not listed in the project')
+    listed = {(i.get('object_id'), int(i.get('instance_id') or 0)) for i in here or ()}
+    owners = []
+
+    def pick(oid, n):
+        if (listed or len(plates) > 1) and (oid, n) not in listed:
+            return None
+        kinds, own = objects.get(oid, ({}, {}))
+        odd = sorted({k.replace('_', ' ') for k in kinds.values()} - {'normal part', 'modifier part'})
+        if odd:
+            raise Failed('the model has a ' + ' and a '.join(odd))
+        return {i for i, k in kinds.items() if k == 'modifier_part'}, owners, own
+    parts = read_plain_3mf(path, pick)[0]
+    if len(plates) > 1:
+        x0, y0 = plate_origin(plate, len(plates), *bed)
+        parts = [(n, c, [(x - x0, y - y0, z) for x, y, z in vs], fs) for n, c, vs, fs in parts]
+        if not all(-1 <= x <= bed[0] + 1 and -1 <= y <= bed[1] + 1 for p in parts for x, y, _ in p[2]):
+            raise Failed(f'the place of plate {plate} is not where it should be')
+    return parts, owners
 
 
 def volume(vs, fs):

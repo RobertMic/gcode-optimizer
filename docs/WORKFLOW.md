@@ -81,14 +81,17 @@ layer orientation for the expected load.
 
 By default, `--supports auto` scans for downward faces up to 40° above horizontal. With a clear
 path to the bed, it can add build-plate-only supports. It preserves existing enabled or manual support
-settings. If another surface blocks the path, the report flags the area. Use `--supports everywhere`
-only if you can remove the supports afterward. Use `--supports project` for advice alone,
+settings, also those of a single object. If another surface blocks the path, the report flags the area.
+Use `--supports everywhere` only if you can remove the supports afterward. Use `--supports project` for advice alone,
 `--supports plate` to force the plate-only setting or `--supports off` to disable support.
 
 In `report.md`, match the XY coordinates to the bed in Preview. Check the layers just below
 each overhang. A listed support height means the slicer placed material nearby. It cannot prove
-full coverage. A bridge may need no support. The scan can miss small features and skips complex
-cases such as multi-plate projects. Inspect the preview whenever the scan is unavailable.
+full coverage. For a flat underside that is held at both ends, the report gives the bridge span. A short
+bridge may need no support. The report also tells if support on the model has a straight way out. These are
+estimates from the shape. The scan reads only the chosen plate. It can miss small features, and it skips
+models with negative parts, support blockers or support enforcers. Inspect the preview whenever the scan
+is unavailable.
 
 The detail section points to outline, height or colour changes compared with your finest hot end.
 It excludes removable material such as supports and brims. To inspect thin lines more closely,

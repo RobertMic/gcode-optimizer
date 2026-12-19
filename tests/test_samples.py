@@ -3,12 +3,13 @@ Drop a .3mf or .stl in that folder and it is tested too. Nothing here contacts t
 
 SAMPLE=name   only samples whose name contains this
 """
-import contextlib, glob, hashlib, io, json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest, zipfile
+import concurrent.futures, contextlib, glob, hashlib, io, json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest, zipfile
 import helpers
 from helpers import loaded, shop, slot
 import autoprint as ap
 import config
 import filaments
+import models
 import printer
 import represet
 import faults
@@ -217,6 +218,73 @@ class Odd(Pipeline):
         self.assertGreater(r['detail_kept'], 0.5, 'brim and support must not dominate the model score')
         self.assertTrue(r['detail_regions'])
         self.assertNotIn('model: None', ' '.join(r['warnings']))
+
+    def test_each_plate_gets_its_own_temperature(self):
+        """The slicer must know every plate name used here, and heat the bed to the value written for that plate."""
+        self.assertEqual(set(config.PLATES), set(filaments.BED))
+        src = self.out('plates.3mf')
+        ap.fresh_project([('box', None, *helpers.box(0, 0, 0, 20, 20, 2))], 0.4, src, 'plates', [])
+        first = {p: 51 + i for i, p in enumerate(config.PLATES)}
+        later = {p: 41 + i for i, p in enumerate(config.PLATES)}
+        over = {filaments.BED[p] + '_initial_layer': str(t) for p, t in first.items()}
+        over.update({filaments.BED[p]: str(t) for p, t in later.items()})
+
+        def bed(plate):
+            d = self.out('plate_' + plate.replace(' ', '_')); os.makedirs(d)
+            make_3mf(src, os.path.join(d, 'in.3mf'), dict(over, curr_bed_type=plate))
+            g = open(slice_project(os.path.join(d, 'in.3mf'), d)).read()
+            return (re.search(r'^; curr_bed_type = (.*)$', g, re.M).group(1),
+                    [int(t) for t in re.findall(r'^M1[49]0 S(\d+)', g, re.M)])
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as ex:
+            got = dict(zip(config.PLATES, ex.map(bed, config.PLATES)))
+        for plate, (name, temps) in got.items():
+            with self.subTest(plate=plate):
+                self.assertEqual(name, plate)
+                self.assertEqual(temps[0], first[plate])
+                self.assertEqual(set(temps) - {0}, {first[plate], later[plate]})
+
+    def test_one_plate_of_a_project_and_an_objects_own_support(self):
+        """Three plates, so that plate 2 is beside plate 1 and plate 3 in the next row. The scan must find the overhang
+        where the slicer prints it, and the slicer must let the object's own setting win over the project's."""
+        one, src = self.out('arm.3mf'), self.out('arms.3mf')
+        ap.fresh_project([('post', None, *helpers.box(0, 0, 0, 10, 10, 20)), ('arm', None, *helpers.box(10, 0, 15, 30, 10, 20))], 0.4, one, 'arm', [])
+
+        def model(text):        # objects 3, 4 and 5 are the same shape
+            obj = re.search(r' *<object id="3".*?</object>\n', text, re.S).group(0)
+            item = re.search(r' *<item .*?/>\n', text).group(0)
+            move = lambda n: ' '.join('%g' % (a + b) for a, b in zip((113, 123), models.plate_origin(n, 3, 256, 256)))
+            self.assertIn(' 113 123 ', item)
+            return text.replace(obj, obj + ''.join(obj.replace('id="3"', f'id="{n}"', 1) for n in (4, 5))).replace(item, ''.join(
+                item.replace('objectid="3"', f'objectid="{n + 2}"').replace(' 113 123 ', f' {move(n)} ') for n in (1, 2, 3)))
+
+        def plates(text):
+            obj = re.search(r' *<object id="3".*?</object>\n', text, re.S).group(0)
+            plate = re.search(r' *<plate>.*?</plate>\n', text, re.S).group(0)
+            off = obj.replace('<object id="3">', '<object id="4"><metadata key="enable_support" value="0"/>')
+            return text.replace(obj, obj + off + obj.replace('id="3"', 'id="5"', 1)).replace(plate, ''.join(
+                plate.replace('"plater_id" value="1"', f'"plater_id" value="{n}"').replace('"object_id" value="3"', f'"object_id" value="{n + 2}"')
+                .replace('value="103"', f'value="{102 + n}"') for n in (1, 2, 3)))
+        with zipfile.ZipFile(one) as z:
+            files = {'3D/3dmodel.model': model(z.read('3D/3dmodel.model').decode()),
+                     'Metadata/model_settings.config': plates(z.read('Metadata/model_settings.config').decode())}
+        make_3mf(one, src, {'__files': files})
+
+        def support(plate, **over):
+            d = self.out(f'arm_{plate}_{len(over)}'); os.makedirs(d)
+            make_3mf(src, os.path.join(d, 'in.3mf'), over)
+            return '; FEATURE: Support' in open(slice_project(os.path.join(d, 'in.3mf'), d, plate)).read()
+        on = dict(enable_support='1', support_type='normal(auto)')
+        self.assertTrue(support(3, **on))
+        self.assertFalse(support(2, **on), "the object's own setting must win")
+
+        for plate, expected in ((3, True), (2, False)):
+            with self.subTest(plate=plate):
+                r = run(src, '--plate', str(plate), '--decline', 'all', out=self.out(f'o_arm{plate}'), tries=1)
+                area, = r['support']['regions']
+                self.assertEqual(area['bounds_mm'], [123, 123, 143, 133])
+                self.assertEqual((area['bridge_mm'], area['removal']), (None, 'below'))
+                self.assertEqual((r['support']['enabled'], area['support_z_mm'] is not None), (expected, expected))
+                self.assertEqual('turns support off' in ' '.join(r['warnings']), not expected)
 
     def test_strength_with_kept_settings(self):
         p = self.edit('kept', dict(wall_loops='3', sparse_infill_density='21%', brim_type='no_brim'))

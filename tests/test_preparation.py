@@ -12,6 +12,7 @@ from unittest import mock
 import helpers
 import autoprint as ap
 import make_print
+import models
 import overhangs
 import tradeoff
 
@@ -45,6 +46,63 @@ class Overhangs(unittest.TestCase):
         overhangs.report(s, 'auto', {}, {}, warnings, b'')
         self.assertIn('No support extrusion', ' '.join(warnings))
         self.assertIn('--supports everywhere', ' '.join(warnings))
+
+    def test_bridge_span_and_the_way_out_for_support(self):
+        def deck(*walls):       # a 20 x 10 mm deck at Z5 over a 1 mm floor
+            s = overhangs.scan([block(0, 0, 0, 20, 10, 1), block(0, 0, 5, 20, 10, 6), *(block(*w) for w in walls)])
+            return s['regions'][0]['bridge_mm'], s['regions'][0]['removal']
+        left, right = (0, 0, 1, 2, 10, 5), (18, 0, 1, 20, 10, 5)
+        front, back = (0, 0, 1, 20, 1, 5), (0, 9, 1, 20, 10, 5)
+        self.assertEqual(deck(left), (None, 'side'))
+        self.assertEqual(deck(left, right), (16, 'side'))
+        self.assertEqual(deck(left, right, front, back), (8, 'closed'))
+        window = (0, 9, 1, 14, 10, 5)
+        self.assertEqual(deck(left, right, front, window)[1], 'narrow')
+        s = overhangs.scan([block(0, 0, 0, 2, 10, 5), block(0, 0, 5, 20, 10, 6)])
+        self.assertEqual((s['regions'][0]['bridge_mm'], s['regions'][0]['removal']), (None, 'below'))
+        # half of the deck hangs over the floor: neither half holds the other
+        s = overhangs.scan([block(0, 0, 0, 10, 10, 1), block(0, 0, 5, 20, 10, 6)])
+        self.assertEqual([r['bridge_mm'] for r in s['regions']], [None, None])
+
+    def test_an_objects_own_support_setting_wins(self):
+        parts = [block(0, 0, 3, 5, 5, 4), block(10, 0, 3, 15, 5, 4)]
+        off = {'enable_support': '0'}
+        s = overhangs.scan(parts, [off, off])
+        self.assertEqual(s['recommendation'], 'plate')
+        self.assertEqual(overhangs.settings(s, 'auto', {}, []), {})
+        warnings = []
+        overhangs.report(s, 'auto', {}, {}, warnings, b'')
+        self.assertIn('turns support off', ' '.join(warnings))
+        self.assertEqual(overhangs.settings(overhangs.scan(parts, [off, {}]), 'auto', {}, [])['enable_support'], '1')
+
+    def test_only_the_chosen_plate_is_read(self):
+        box = lambda oid, part, b: (f'<object id="{oid}" type="model"><components>' + ''.join(
+            f'<component objectid="{p}"/>' for p in part) + '</components></object>') if part else (
+            f'<object id="{oid}" type="model"><mesh><vertices>' + ''.join('<vertex x="%g" y="%g" z="%g"/>' % v for v in helpers.box(*b)[0])
+            + '</vertices><triangles>' + ''.join('<triangle v1="%d" v2="%d" v3="%d"/>' % f for f in helpers.box(*b)[1]) + '</triangles></mesh></object>')
+        # object 3: a body (1) and a modifier (2). Copy 0 is on plate 1, copy 1 on plate 3 (second row)
+        model = ('<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+                 + box(1, (), (0, 0, 3, 5, 5, 4)) + box(2, (), (0, 0, 0, 9, 9, 9)) + box(3, (1, 2), None) + '</resources><build>'
+                 '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 10 10 0"/>'
+                 '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 20 -287.2 0"/></build></model>')
+        plate = lambda n, *inst: f'<plate><metadata key="plater_id" value="{n}"/>' + ''.join(
+            f'<model_instance><metadata key="object_id" value="3"/><metadata key="instance_id" value="{i}"/></model_instance>' for i in inst) + '</plate>'
+        config = lambda kind: ('<config><object id="3"><metadata key="enable_support" value="0"/><part id="1" subtype="normal_part"/>'
+                               f'<part id="2" subtype="{kind}"/></object>' + plate(1, 0) + plate(2) + plate(3, 1) + '</config>')
+        with tempfile.TemporaryDirectory() as d:
+            def project(kind):
+                with zipfile.ZipFile(f'{d}/{kind}.3mf', 'w') as z:
+                    z.writestr('3D/3dmodel.model', model)
+                    z.writestr('Metadata/model_settings.config', config(kind))
+                return f'{d}/{kind}.3mf'
+            for n, corner in ((1, (10, 10, 3)), (3, (20, 20, 3))):
+                parts, owners = models.read_plate(project('modifier_part'), n, (256, 256))
+                self.assertEqual((len(parts), owners), (1, [{'enable_support': '0'}]))
+                self.assertEqual(tuple(round(min(v[i] for v in parts[0][2]), 3) for i in range(3)), corner)
+            with self.assertRaisesRegex(make_print.Failed, 'nothing to print'):
+                models.read_plate(project('modifier_part'), 2, (256, 256))
+            with self.assertRaisesRegex(make_print.Failed, 'support blocker'):
+                models.read_plate(project('support_blocker'), 1, (256, 256))
 
     def test_project_overrides(self):
         s = overhangs.scan([block(0, 0, 2, 10, 10, 4)])
@@ -94,6 +152,20 @@ class Presets(unittest.TestCase):
         self.assertIn('overhang', warn[0])
         self.assertIn('missing outline', warn[0])
         self.assertNotIn('text and codes', warn[0])
+        self.assertIsNone(ap.lost_strokes(r, .2, warn, {}))
+
+    def test_lost_strokes_are_reported_at_bed_coordinates(self):
+        piece = dict(bounds_mm=[4, 4, 5, 9], area_mm2=2.5)
+        found = dict(detail_mm2=100, lost_mm2=2.5, lost_share=.025, lost_count=1, largest=[piece])
+        point, warn = tradeoff.Point(.6, .24, 5, 5), []
+        r = tradeoff.Result(point, kept=.97, extra={'strokes': found})
+        lost = ap.lost_strokes(r, .2, warn, {'extruder_offset': ['0x2']})
+        self.assertEqual(lost['largest'][0]['bounds_mm'], [4, 6, 5, 11])
+        self.assertEqual(piece['bounds_mm'], [4, 4, 5, 9])
+        self.assertIn('X4.0–5.0, Y6.0–11.0', warn[0])
+        none = tradeoff.Result(point, extra={'strokes': dict(found, lost_mm2=0, lost_share=0, lost_count=0, largest=[])})
+        ap.lost_strokes(none, .2, warn, {})
+        self.assertEqual(len(warn), 1)
 
 
 class Humidity(unittest.TestCase):

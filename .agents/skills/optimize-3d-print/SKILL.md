@@ -43,7 +43,8 @@ one slot (`A4=60`). Do not ask: without the option, the AMS value or 50% is used
 
 Default `--supports auto` scans for overhangs and can add plate-only support. Use `--supports project`
 to preserve project settings, `off` to disable support, or `plate` for normal automatic supports from
-the bed. Consider `everywhere` only where supports starting on the model can be removed.
+the bed. Consider `everywhere` only where supports starting on the model can be removed: `removal` is `side`,
+or `narrow` and the user agrees. Never for `closed`. A short `bridge_mm` can print without support.
 
 ### Colours
 
@@ -129,7 +130,8 @@ exit code 1. Tell the user:
 measured strength, and never promise that a part will hold a load. Distinguish the support recommendation
 from the actual setting and sliced paths. Check `support.regions` for nearby `support_z_mm` on each
 critical overhang. A null value means unconfirmed and an absent field means unchecked. Use `detail_regions`
-to explain where outlines, height or colours changed. Have the user review coverage, fit and adhesion
+to explain where outlines, height or colours changed. If `lost_strokes.lost_count` is not 0, look at those
+places with `look.py` before you call small text legible. Have the user review coverage, fit and adhesion
 in Preview. Nearby paths alone cannot establish complete coverage.
 
 ## Never

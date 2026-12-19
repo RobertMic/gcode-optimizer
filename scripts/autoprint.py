@@ -72,6 +72,7 @@ from xml.sax.saxutils import quoteattr
 
 import config
 import filaments
+import models
 import overhangs
 import printer
 import purge
@@ -406,7 +407,7 @@ class Bench:
 
     def one(self, p):
         s = self.settings(p)
-        key = cache_key(6, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity)
+        key = cache_key(7, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity)
         cached = os.path.join(CACHE, key + '.json')
         if os.path.exists(cached):
             with open(cached) as f:
@@ -426,7 +427,7 @@ class Bench:
         bad = violations(rep, self.base[p.nozzle]) or violations(j['report'], self.base[p.nozzle])
         hit = failed(j, COLLISIONS)
         eq = j['compare']['equivalence']
-        if 'model' not in eq:
+        if 'strokes' not in eq.get('model', {}):
             raise Failed('Rebuild verifier with cargo build --release for model-only detail comparisons')
         eq = eq['model']
         why = f'breaks limits: {bad}' if bad else f'fails the checks: {hit}' if hit else None
@@ -437,7 +438,7 @@ class Bench:
             lost = f"most of the model's detail is lost (only {eq['detail_kept']:.0%} survives)"
         v = {'seconds': round(rep['total_s'], 1), 'kept': round(eq['detail_kept_worst'], 4), 'ok': not why, 'why': why, 'lost': lost,
              'quality': j['scores']['quality']['score'], 'strength': j['scores']['strength']['score'],
-             'extra': {'changes': rep['counts']['filament_changes'], 'regions': eq['detail_regions']}}
+             'extra': {'changes': rep['counts']['filament_changes'], 'regions': eq['detail_regions'], 'strokes': eq['strokes']}}
         cache_write(cached, data=v)
         shutil.rmtree(d, ignore_errors=True)
         return self.result(p, s, **v)
@@ -525,13 +526,12 @@ def read_model(a, files, name, n0, src, work, warn):
         if plates > 1:
             warn.append(f'the project has {plates} plates; only plate {a.plate} was prepared')
         try:
-            parts = read_plain_3mf(src)[0]
+            bed = [max(float(p.split('x')[i]) for p in pcfg.get('printable_area', ['256x256'])) for i in (0, 1)]
+            scan = overhangs.scan(*models.read_plate(src, a.plate, bed))
+        except Failed as e:
+            scan = overhangs.unavailable(str(e))
         except Exception:           # only for the support scan; an unusual file must not stop the print
-            parts = []
-        if not parts or plates > 1 or re.search(r'subtype="(?!normal_part")|key="enable_support"', metadata):
-            scan = overhangs.unavailable('multiple plates, object overrides or unsupported geometry')
-        else:
-            scan = overhangs.scan(parts)
+            scan = overhangs.unavailable('the model could not be read')
         return pcfg, [c[:7].upper() for c in pcfg['filament_colour']], pcfg.get('filament_type'), scan
     parts, plain = [], []
     for f, c in files:
@@ -834,6 +834,20 @@ def detail_report(base, reference, scan, warn, cfg):
     return regions
 
 
+def lost_strokes(base, reference, warn, cfg):
+    """Whole strokes of the fine-nozzle reference that this print does not have: thin letters, lines and codes."""
+    found = base.extra.get('strokes')
+    if not found:
+        return None
+    delta = overhangs.offset(cfg)
+    largest = [dict(x, bounds_mm=[round(k + shift, 2) for k, shift in zip(x['bounds_mm'], delta * 2)]) for x in found['largest']]
+    if found['lost_count']:
+        places = ' / '.join(overhangs.location(x) for x in largest[:3])
+        warn.append(f"{found['lost_count']} fine strokes that the {reference:g} mm nozzle prints are lost "
+                    f"({found['lost_mm2']:.2g} mm² in top view), the largest at {places}. Look at them with look.py.")
+    return dict(found, largest=largest)
+
+
 def run(a, cfg, loaded=None):
     """The whole job. `loaded`: what is on the printer, as printer.loaded() returns it (default: find out)."""
     files = []
@@ -1002,13 +1016,14 @@ def run(a, cfg, loaded=None):
         support = overhangs.report(scan, a.supports, c, r['report']['roles'], warn, r['gcode'])
         wet, risks = simulated(r['gcode'], work, tip_for(base.point.nozzle), bench.humidity, {i + 1: s for i, s in slot_of.items() if i + 1 not in mapping}, warn)
         regions = detail_report(base, bench.ref_nozzle, scan, warn, c)
+        strokes = lost_strokes(base, bench.ref_nozzle, warn, c)
         stock_n = job.own if job.own in bench.base else base.point.nozzle
         row = lambda x: {**brief(x), 'walls': int(x.settings.get('wall_loops', c['wall_loops'])), 'infill': x.settings.get('sparse_infill_density', c['sparse_infill_density']), 'chosen': x is base}
         rep = {
             'print_file': os.path.abspath(dst), 'question': question, 'setup': now.get('setup'), 'other_hotends': others, 'before_printing': todo,
             'project_file': os.path.abspath(os.path.join(out, name + '_project.3mf')),
             'sliders': sliders, 'colour_matching': matching, 'wrong_colours': wrong, 'estimated_seconds': r['seconds'], 'with_heating_seconds': r['seconds_with_heating'], 'estimated': hm(r['seconds']), 'with_heating': hm(r['seconds_with_heating']),
-            'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks,
+            'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
             'brim_type': c.get('brim_type'), 'brim_width': c.get('brim_width'),
             'stock': hm(bench.base[stock_n]['total_s']), 'stock_means': f'{"the project" if stock_n == job.own else "Bambu"}\'s own settings on the {stock_n:g} mm hot end and the same filaments',
             'saved_percent': round(100 * (1 - r['seconds'] / bench.base[stock_n]['total_s']), 1),
@@ -1088,11 +1103,18 @@ def markdown(r, name):
         z = region['support_z_mm']
         evidence = f'support path at Z{z:g} mm' if z is not None else 'nearby support unconfirmed'
         o.append(f"- {overhangs.location(region)}, underside from Z{region['underside_z_mm']:g} mm, "
-                 f"{region['area_mm2']:g} mm² projected over the {region['path']}, {evidence}")
+                 f"{region['area_mm2']:g} mm² projected over the {region['path']}, {evidence}"
+                 + (f", held at both ends over {region['bridge_mm']:g} mm" if region['bridge_mm'] else '')
+                 + {'closed': ', no straight way out for support', 'narrow': ', narrow way out for support'}.get(region['removal'], ''))
     if r['detail_regions']:
         o += ['', '## Detail differences', '', 'Bed coordinates in top view, compared with the '
               f"{r['detail_compared_with']:g} mm nozzle. These are areas to inspect, not measured defects.", '']
         o += [f"- {overhangs.location(d)} — {d['description']}" for d in r['detail_regions']]
+    if (r.get('lost_strokes') or {}).get('lost_count'):
+        lost = r['lost_strokes']
+        o += ['', '## Lost strokes', '', f"The {r['detail_compared_with']:g} mm nozzle prints {lost['lost_count']} fine strokes "
+              f"that this file does not have ({lost['lost_mm2']:.2g} mm² in top view). The largest:", '']
+        o += [f"- {overhangs.location(x)}, {x['area_mm2']:.2g} mm²" for x in lost['largest']]
     o.append('')
     if r['before_printing']:
         o += ['## Before printing', ''] + [f'{i}. {x}' for i, x in enumerate(r['before_printing'], 1)] + ['']

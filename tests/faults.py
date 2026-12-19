@@ -29,7 +29,7 @@ class Print:
             f'; {k} = {v}' for k, v in {**CONFIG, **(config or {})}.items()] + ['; CONFIG_BLOCK_END', '; EXECUTABLE_BLOCK_START',
             'M83', 'G90', 'M140 S55', 'M104 S220', 'M109 S220', 'M106 S255', 'T0', 'G1 Z0.8 F1200', 'G1 X60 Y30 F6000',
             'G1 X90 E12 F600', 'G1 E-.8 F1800', 'G1 Z3 F1200', 'G1 X90 Y50 F6000', '; MACHINE_START_GCODE_END']
-        self.tool, self.top = 0, 0.0
+        self.tool, self.top, self.back = 0, 0.0, 0.8      # filament in use, highest plastic, filament pulled back (mm)
 
     def add(self, *lines):
         self.lines += lines
@@ -39,14 +39,14 @@ class Print:
 
     def use(self, tool):
         if tool != self.tool:
-            self.add('; filament end gcode', f'G1 Z{self.top + 3:.3f} F1200', f'T{tool}', '; FLUSH_START', 'G1 E20 F300', 'G1 E-.8 F1800', '; FLUSH_END',
-                     '; filament start gcode')
-            self.tool = tool
+            self.add('; filament end gcode', 'G17', f'G3 Z{self.top + 0.4:.3f} I1.217 J0 P1 F30000', f'G1 Z{self.top + 3:.3f} F1200', f'T{tool}',
+                     '; FLUSH_START', 'G1 E20 F300', '; FLUSH_END', 'G1 E-2 F1800', '; filament start gcode')
+            self.tool, self.back = tool, 2
 
     def square(self, obj, x, y, size, z, lift=0.4, role='Solid infill'):
         """One layer of a square part: a wall, then lines inside it. The nozzle goes up before it goes there."""
         self.top = max(self.top, z)
-        self.add(f'; OBJECT_ID: {obj}', f'G1 Z{self.top + lift:.3f} F1200', f'G1 X{x:.3f} Y{y:.3f} F30000', f'G1 Z{z:.3f} F1200', 'G1 E.8 F1800',
+        self.add(f'; OBJECT_ID: {obj}', f'G1 Z{self.top + lift:.3f} F1200', f'G1 X{x:.3f} Y{y:.3f} F30000', f'G1 Z{z:.3f} F1200', f'G1 E{self.back:g} F1800',
                  '; FEATURE: Outer wall', f'; LINE_WIDTH: {WIDTH}', 'G1 F6000')
         for a, b in ((x + size, y), (x + size, y + size), (x, y + size), (x, y)):
             self.add(f'G1 X{a:.3f} Y{b:.3f} E{size * BEAD:.5f}')
@@ -63,6 +63,7 @@ class Print:
                 a, b = (end, across + WIDTH) if along_x else (across + WIDTH, end)
                 self.add(f'G1 X{x + a:.3f} Y{y + b:.3f} E{WIDTH * BEAD:.5f}')
         self.add('G1 E-.8 F1800')
+        self.back = 0.8
 
     def text(self):
         return '\n'.join(self.lines + ['; MACHINE_END_GCODE_START', f'G1 Z{min(self.top + 10, 250):.3f} F1200', 'M104 S0', 'M106 S0',
@@ -78,6 +79,17 @@ def base(config=None, layers=12):
         p.use(int(i > layers - 2))
         p.square(1, 100, 100, 12, z)
         p.square(2, 130, 100, 12, z)
+    return p.text()
+
+
+def neighbours(gap, layers=20):
+    """Two squares, `gap` mm between the centres of their nearest beads. Each has its own filament, in each layer."""
+    p = Print()
+    for i in range(1, layers + 1):
+        p.layer(i * HEIGHT)
+        for obj in (0, 1) if i % 2 else (1, 0):
+            p.use(obj)
+            p.square(obj + 1, 100 + obj * (8 + gap), 100, 8, i * HEIGHT)
     return p.text()
 
 

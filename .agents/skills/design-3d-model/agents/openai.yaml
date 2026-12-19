@@ -1,0 +1,3 @@
+interface:
+  display_name: "Design a 3D model"
+  short_description: "Build a new part from a script, check it and write a 3MF"

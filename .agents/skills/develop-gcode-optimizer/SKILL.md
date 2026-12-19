@@ -53,7 +53,7 @@ cannot do something you need, extend it and its tests.
 
 - Bambu's limits are hard limits. Never loosen a check to make something pass.
 - Nothing may start a print or change the printer. Never press Print. Never ask for or show the access code.
-- `scripts/` uses Python 3.11+ without packages. README.md lists what each file does.
+- `scripts/` uses Python 3.11+ without packages. Only `cad/` has packages: `uv add --project cad NAME`, and commit `uv.lock`. README.md lists what each file does.
 
 ## Adding or changing a command or option
 

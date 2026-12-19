@@ -7,7 +7,8 @@ python3 scripts/autoprint.py projects/MODEL.3mf --want quality,speed --open
 ```
 
 **[docs/WORKFLOW.md](docs/WORKFLOW.md)** explains how to use it: the sliders, your inventory in `config.toml`,
-swapping parts, reading the printer, and the tests (quick ones here, the full suite on GitHub when asked). LLMs follow `.agents/skills/optimize-3d-print/SKILL.md`.
+swapping parts, reading the printer, and the tests (quick ones here, the full suite on GitHub when asked). LLMs follow `.agents/skills/optimize-3d-print/SKILL.md`, and
+`.agents/skills/design-3d-model/SKILL.md` to design a new model.
 Every command is in **[docs/CLI.md](docs/CLI.md)**, everything learned so far in **[docs/FINDINGS.md](docs/FINDINGS.md)**.
 
 Keep working models in `projects/` (create it locally if needed). Git ignores this folder, and tests,
@@ -198,6 +199,9 @@ scripts/
   algorithms.py  the algorithms that can make a print faster, each with a name and a version
   compare.py     which of them help a print: each alone, then together; writes a record
   sweep.py, polysonic.py, calibrate.py   used for the experiments above
+cad/             makes new models; the only part with Python packages (build123d, installed by uv)
+  design.py      runs a model script, checks its geometry, draws it, writes a 3MF
+  template.py    an example to copy to projects/
 dev              ./dev new, ci, merge, clean: the worktree of a change to this tool, from start to merge; ./dev job: a command on GitHub
 tests/           python3 tests/run.py --quick; GitHub runs models in tests/samples/ through the whole tool (docs/CI.md)
 config.toml      your inventory, what is on the printer, and default priorities

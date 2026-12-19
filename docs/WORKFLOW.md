@@ -23,6 +23,18 @@ model plans, a cheaper one carries out the plan.
 For a computation that makes the Mac slow, assistants follow `.agents/skills/run-remote-job/SKILL.md`: `./dev job` runs it on GitHub.
 All that goes there is public, so models go without names, or encrypted.
 
+## Designing a new model
+
+Ask the assistant for the part, with photos. It follows `.agents/skills/design-3d-model/SKILL.md`:
+
+1. It asks for measurements and shows you a numbered list of requirements. You approve the list.
+2. It writes a script in `projects/`. `cad/design.py` builds the model, checks each requirement with numbers and draws it.
+3. It repeats this until all checks pass. Values that nobody measured give only a `_draft.3mf`.
+4. You print a small piece to test the fit and tell the assistant what you measured.
+5. The 3MF goes through the steps above.
+
+The checks show shape, fit and free space. They do not show strength.
+
 ## What matters to you
 
 Three sliders, 0 to 100: `--speed`, `--quality`, `--strength`. Defaults are in `config.toml`.

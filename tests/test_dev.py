@@ -23,10 +23,11 @@ class Dev(unittest.TestCase):
             self.git(cls.first, 'init', '-q', '--bare', '-b', 'main', 'github.git')
             self.git(cls.first, 'clone', '-q', os.path.join(cls.first, 'github.git'), 'main')
             self.git(main, 'switch', '-q', '-c', 'main')
-            os.mkdir(os.path.join(main, 'verifier'))
-            with open(os.path.join(main, 'verifier', 'Cargo.toml'), 'w'):
-                pass
-            self.commit(main, '.gitignore', '/.claude/worktrees/\n/projects/\n/verifier/target/\n__pycache__/\n')
+            for tracked in ('verifier/Cargo.toml', 'cad/pyproject.toml'):
+                os.mkdir(os.path.join(main, os.path.dirname(tracked)))
+                with open(os.path.join(main, tracked), 'w'):
+                    pass
+            self.commit(main, '.gitignore', '/.claude/worktrees/\n/projects/\n/verifier/target/\n/cad/.venv/\n__pycache__/\n')
             self.git(main, 'push', '-q', '-u', 'origin', 'main')
 
     def setUp(self):
@@ -232,7 +233,7 @@ class Dev(unittest.TestCase):
         folder = self.new()
         self.assertIn('not in main', self.run_dev('clean', 'change', code=1))
         self.run_dev('merge', 'change', '--keep')
-        for place, kept in (('verifier/target', False), ('projects', True)):
+        for place, kept in (('verifier/target', False), ('cad/.venv', False), ('projects', True)):
             os.makedirs(os.path.join(folder, place))
             with open(os.path.join(folder, place, 'x'), 'w'):
                 pass

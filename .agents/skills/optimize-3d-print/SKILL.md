@@ -62,6 +62,8 @@ ask. If the model has no colour and it is plainly something they will look at, a
 
 ## 2. If you are making the model
 
+Follow `.agents/skills/design-3d-model/SKILL.md`. For a model from another tool, these rules apply:
+
 - 3MF or STL, millimetres, watertight, at most 250 mm on each side.
 - One object per colour, touching but not overlapping. In a 3MF give each `<object>` a `pid`/`pindex` into
   `<basematerials>` with a `displaycolor`; colours on single triangles are ignored. With STLs pass

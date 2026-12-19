@@ -113,6 +113,11 @@ jobs:
           restore-keys: verifier-target-${{ runner.os }}-
       - name: Build gbench and gopt
         run: cargo build --release --manifest-path verifier/Cargo.toml
+      - name: Install build123d
+        run: |
+          python3 -m pip install -q uv==0.14.0
+          uv sync -q --locked --project cad       # tests/run.py skips the design tests without this folder
+          test -x cad/.venv/bin/python
       - name: Quick tests
         run: python3 tests/run.py --quick
 

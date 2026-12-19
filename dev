@@ -49,7 +49,7 @@ SEALED = '.github/sealed-job.sh'
 AES = ['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-pass', 'env:JOB_KEY']       # as in sealed-job.sh
 KEY = ['-s', 'gcode-optimizer', '-a', 'job-key']        # its place in the keychain
 PRIVATE = ('projects/', 'prints/', 'runs/')
-BUILT = re.compile(r'(^|/)(verifier/target|__pycache__)/|(^|/)\.DS_Store$')      # ignored files that nobody will miss
+BUILT = re.compile(r'(^|/)(verifier/target|cad/\.venv|__pycache__)/|(^|/)\.DS_Store$')      # ignored files that nobody will miss
 OFFLINE = re.compile(r'unable to access|timed? ?out|could not resolve|connection|error connecting|HTTP 5\d\d', re.I)
 
 

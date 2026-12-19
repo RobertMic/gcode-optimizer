@@ -1,0 +1,27 @@
+# Designing models
+
+Back to [FINDINGS.md](../FINDINGS.md).
+
+## Our tool (2026-12-19)
+
+- The LLM writes a build123d script. `cad/design.py` checks it. No part from it has been printed yet, so the gaps in the
+  skill (0.2 mm tight, 0.4 mm easy) are first values, not results.
+- `scripts/` stays without packages. `uv` keeps Python 3.12 and the packages in `cad/.venv` (452 MB).
+- build123d 0.15 does not install VTK. The pictures come from our own numpy and Pillow code.
+- Measured on the Mac: the first import of build123d took 36 s. After that a check takes about 2.7 s, or 4.1 s with pictures.
+- The first real draft passed all its own requirements, but an opening touched the top edge of a wall. The
+  automatic wall check found 0.09 mm. The requirement list alone did not find it.
+- The wall check uses samples. It can miss a small thin spot. Nothing here calculates strength.
+- A `guess()` marks a value that nobody measured. While one is left, the output is `NAME_draft.3mf`.
+
+## Other ways (read on the web, 2026-12-19; not tried)
+
+- SOLIDWORKS: control by an LLM needs Windows and a license. Onshape has an official MCP server for FeatureScript in
+  early access. It writes custom features, not full parts.
+- [build123d-mcp](https://github.com/pzfreo/build123d-mcp) does a similar job to our tool. Its `verify_spec` does not check the
+  absolute position of holes and leaves pockets, ribs and fillets unverified. We did not use it: an MCP server adds
+  tokens to each session and works with fewer assistants.
+- Its author reports that the same model made 100% valid parts with it and 88% without it (CADGenBench, June 2026).
+- CADSmith (arXiv 2603.26512): a closed loop with measurements cut the mean shape error from 28.37 to 0.74. Pictures
+  alone were not sufficient.
+- P3D-Bench (arXiv 2606.11152): code can run and draw well, and still have the wrong geometry.

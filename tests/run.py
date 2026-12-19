@@ -96,6 +96,11 @@ def main():
                 jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))
             else:
                 print('skipped: verifier (Rust), cargo is not installed')
+            python = os.path.join(ROOT, 'cad', '.venv', 'bin', 'python')      # its packages live only there
+            if os.path.exists(python):
+                jobs.append(('design (build123d)', [python, '-m', 'unittest', 'cad_test'], HERE, {}))
+            else:
+                print('skipped: design (build123d), first run: uv sync --project cad')
         if arg == '':
             jobs.append(('unusual input', *py('test_samples.Odd')))
             jobs.append(('algorithms on a project', *py('test_compare.Sliced')))

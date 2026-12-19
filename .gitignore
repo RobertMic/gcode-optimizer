@@ -10,6 +10,7 @@
 
 # Build products
 /verifier/target/
+/cad/.venv/
 __pycache__/
 
 # Stray output and local settings

@@ -1,6 +1,6 @@
 # Every command
 
-Run from the project folder. Scripts need Python 3.11+ and no packages; each answers `--help`. Keep this page in step with them.
+Run from the project folder. Scripts need Python 3.11+ and no packages, except `cad/` (see [design.py](#designpy-script-to-checked-3mf)); each answers `--help`. Keep this page in step with them.
 
 ## autoprint.py: model to ready-to-print file
 
@@ -203,6 +203,22 @@ for it, and the report's `setup` gives the user this command. It also replaces a
 ```bash
 security add-generic-password -U -s gcode-optimizer -a printer-address -w
 ```
+
+## design.py: script to checked 3MF
+
+`uv run --project cad cad/design.py MODEL.py [options]`. `uv` (`brew install uv`) installs Python 3.12 and the packages in
+`cad/.venv` at the first run: about 450 MB. Add a package with `uv add --project cad NAME`.
+MODEL.py is a build123d script. Copy `cad/template.py` to `projects/` and see `.agents/skills/design-3d-model/SKILL.md`.
+
+| Option | Meaning |
+|---|---|
+| `--set NAME=VALUE` | Another value for a parameter; more than one is possible |
+| `--out DIR` | Output folder (the folder of MODEL.py) |
+| `--hotend MM` | Hot end for the thinnest wall. Default: the loaded one |
+| `--no-pictures` | Checks and 3MF only |
+
+It writes `NAME.3mf` and `NAME.png`. The file is `NAME_draft.3mf` while a parameter is a `guess()`.
+Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a broken script.
 
 ## Other commands
 

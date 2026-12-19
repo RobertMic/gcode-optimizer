@@ -13,6 +13,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.
+- Designing models: print the first part that came from `cad/design.py` and record the gaps that fit.
 - CI ideas are in [CI.md](CI.md).
 
 ## Topics
@@ -20,6 +21,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - [Bambu Studio (02.08)](findings/bambu-studio.md) — Slicer quirks, CLI limits, and project files.
 - [Choosing](findings/choosing.md) — Colour rules, spool selection, and score ranking.
 - [Preparing functional parts](findings/functional-parts.md) — Support scans, solid presets, and detail checks.
+- [Designing models](findings/designing-models.md) — Scripts in build123d, checks, and other CAD tools.
 - [Limits](findings/limits.md) — Machine speeds, flow limits, and nozzle rules.
 - [Printer](findings/printer.md) — Local network hints, MQTT status, and keychain access.
 - [Private data](findings/private-data.md) — Git-ignored folders, sample redaction, and keychain storage.

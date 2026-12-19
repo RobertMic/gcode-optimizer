@@ -6,6 +6,7 @@ Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
 - `config.toml` is the user's: `[inventory]` is everything they own, `[loaded]` what is on the printer now.
 - The tool may suggest swapping parts, but only the user decides. Whatever they decline, there must still be a file
   for what is loaded.
+- To design a new model, follow `.agents/skills/design-3d-model/SKILL.md`. Only `cad/` uses Python packages, through `uv`.
 - `scripts/` is Python 3.11+ without packages. `verifier/` is Rust: `gbench` times and checks G-code, `gopt`
   reorders it. Build with `cd verifier && cargo build --release`.
 - Keep working models in `projects/` (Git-ignored, excluded from tests, CI and verification). Leave outputs in

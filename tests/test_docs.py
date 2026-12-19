@@ -13,18 +13,19 @@ def read(*p):
 
 DOCS = sorted(os.path.relpath(p, helpers.ROOT) for pattern in ('*.md', 'docs/*.md', 'docs/findings/*.md', '.agents/skills/*/SKILL.md') for p in glob.glob(os.path.join(helpers.ROOT, pattern)))
 SCRIPTS = sorted(os.path.basename(p) for p in glob.glob(os.path.join(helpers.ROOT, 'scripts', '*.py')))
+CAD = sorted(os.path.basename(p) for p in glob.glob(os.path.join(helpers.ROOT, 'cad', '*.py')))
 
 
 class Docs(unittest.TestCase):
     def test_every_option_is_in_the_cli_reference(self):
         cli = read('docs', 'CLI.md')
-        for name in ['scripts/' + n for n in SCRIPTS] + ['dev']:
+        for name in ['scripts/' + n for n in SCRIPTS] + ['cad/' + n for n in CAD] + ['dev']:
             for option in re.findall(r"add_argument\(\s*'(--[a-z][a-z0-9-]*)'", read(name)):
                 self.assertIn(option, cli, f'{name} has {option}')
 
     def test_every_script_is_in_the_readme(self):
         readme = read('README.md')
-        for name in SCRIPTS:
+        for name in SCRIPTS + CAD:
             self.assertIn(name, readme)
 
     def test_links_lead_somewhere(self):
@@ -34,7 +35,7 @@ class Docs(unittest.TestCase):
                     self.assertTrue(os.path.exists(os.path.join(helpers.ROOT, os.path.dirname(doc), target)), f'{doc} links to {target}')
 
     def test_all_skills_are_found_by_both_kinds_of_assistant(self):
-        for skill in ('optimize-3d-print', 'develop-gcode-optimizer', 'delegate-work', 'run-remote-job'):
+        for skill in ('optimize-3d-print', 'develop-gcode-optimizer', 'delegate-work', 'run-remote-job', 'design-3d-model'):
             self.assertTrue(os.path.samefile(os.path.join(helpers.ROOT, '.agents', 'skills', skill, 'SKILL.md'), os.path.join(helpers.ROOT, '.claude', 'skills', skill, 'SKILL.md')))
 
     def test_the_keychain_commands_are_the_ones_the_script_prints(self):
@@ -87,7 +88,7 @@ class Docs(unittest.TestCase):
     def test_nothing_private(self):
         """No mail address, home network address or printer serial number: the folder may be published."""
         private = re.compile(r'[\w.+-]+@[\w-]+\.[a-z]{2,}\b|\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|\b00M[0-9A-Z]{12}\b')
-        for doc in DOCS + ['config.toml', 'dev'] + ['scripts/' + n for n in SCRIPTS]:
+        for doc in DOCS + ['config.toml', 'dev'] + ['scripts/' + n for n in SCRIPTS] + ['cad/' + n for n in CAD]:
             found = private.search(read(doc).replace('192.168.1.50', 'EXAMPLE'))      # the example in printer.py
             self.assertIsNone(found, f'{doc}: {found and found.group()[:3]}...')
 

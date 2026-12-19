@@ -94,7 +94,8 @@ def failed(j, only=None):
     for c in j['checks']['checks']:
         if c['result'] == 'fail' and (only is None or c['check'] in only):
             f = next((x for x in c['findings'] if x['result'] == 'fail'), None)
-            out[f"{c['check']} {c['name']}"] = f"{c['fails']} times" + (f", first in line {f['line']}, layer {f['layer']}" if f else '')
+            out[f"{c['check']} {c['name']}"] = f"{c['fails']} times" + (
+                f", first in line {f['line']}, layer {f['layer']}: {f['kind']} {f['value']:.2f}, limit {f['limit']:.2f}" if f else '')
     return out
 
 

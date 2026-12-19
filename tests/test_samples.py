@@ -52,7 +52,7 @@ class Pipeline(unittest.TestCase):
         if r['reordered']:
             self.assertEqual(shown, r['with_heating_seconds'])
         else:       # Bambu's own estimate is left alone; ours should be close (its heating differs by up to a minute)
-            self.assertAlmostEqual(shown, r['with_heating_seconds'], delta=60 + 0.02 * shown)
+            self.assertAlmostEqual(shown, r['with_heating_seconds'], delta=60 + 0.02 * shown, msg=f"not reordered: {r['reorder_note']}")
         p = self.out('check.gcode'); open(p, 'wb').write(g)
         j = gbench(p, self.out('check.json'), '--ref', p, '--raster', '--tip', str(ap.tip_for(r['hotend'])))[0]
         rep = j['report']
@@ -159,7 +159,7 @@ class Odd(Pipeline):
             return m.replace(item, item + re.sub(r' p:UUID="[^"]*"', '', copy))
         def listed(m):
             one = re.search(r'<model_instance>.*?</model_instance>', m, re.S).group(0)
-            return m.replace(one, one + one.replace('key="instance_id" value="0"', 'key="instance_id" value="1"'))
+            return m.replace(one, one + re.sub(r'(key="i(?:nstance|dentify)_id" value=")(\d+)', lambda k: k[1] + str(int(k[2]) + 1), one))
         with zipfile.ZipFile(self.out('one.3mf')) as zi, zipfile.ZipFile(two, 'w') as zo:
             for n in zi.namelist():
                 d = zi.read(n)
@@ -168,8 +168,10 @@ class Odd(Pipeline):
         self.assertEqual(failed(self.slice('s_tall', tall)[1]), {})
         g, j = self.slice('s_two', two, {'print_sequence': 'by object'})
         self.assertEqual(failed(j), {})
-        z = [float(x) for x in re.findall(r'^; Z_HEIGHT: ([0-9.]+)', open(g, errors='replace').read(), re.M)]
-        self.assertTrue(any(b < a for a, b in zip(z, z[1:])), 'the second object starts again at the plate')
+        text = open(g, errors='replace').read()
+        z = [float(x) for x in re.findall(r'^; Z_HEIGHT: ([0-9.]+)', text, re.M)]
+        self.assertTrue(any(b < a for a, b in zip(z, z[1:])), 'the second object starts again at the plate; objects '
+                        f"{set(re.findall(r'^; OBJECT_ID: (.*)', text, re.M))}, {re.findall(r'^; print_sequence.*', text, re.M)}")
 
     def test_strength_on_two_overhanging_ends(self):
         p = helpers.write_3mf(self.out('ends.3mf'), [

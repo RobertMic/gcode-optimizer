@@ -301,7 +301,7 @@ pub fn plan(prog: &Program, lim: &Limits, model: &Model, thermal: Option<&Therma
                 }
                 dur[i] = t;
             }
-            Event::Temp { .. } | Event::Fan { .. } => {}
+            Event::Temp { .. } | Event::Fan { .. } | Event::ChamberAuto { .. } => {}
         }
     }
     finish_chain(&mut chain, &mut dur, &mut peak);

@@ -939,7 +939,8 @@ fn line_of(e: &Event) -> u32 {
         | Event::Sync { line }
         | Event::ToolChange { line, .. }
         | Event::Temp { line, .. }
-        | Event::Fan { line, .. } => *line,
+        | Event::Fan { line, .. }
+        | Event::ChamberAuto { line, .. } => *line,
     }
 }
 

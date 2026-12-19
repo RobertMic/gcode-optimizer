@@ -93,7 +93,10 @@ class Heat(unittest.TestCase):
         self.assertLess(abs(a['below_mean_c'] - b['below_mean_c']), 10)
 
     def test_chamber(self):
-        self.assertEqual(heat(tower())['chamber_source'], 'assumed')
+        h = heat(tower())
+        self.assertEqual(h['chamber_source'], 'calculated')
+        self.assertTrue(23 < h['chamber_range_c'][0] <= h['chamber_c'] <= h['chamber_range_c'][1] < 40, h)
+        self.assertAlmostEqual(heat(tower(), '--room', '28')['chamber_c'] - h['chamber_c'], 5, delta=1.5)
         cold, warm = (heat(tower(), '--chamber', c) for c in ('20', '50'))
         self.assertEqual((warm['chamber_c'], warm['chamber_source']), (50, 'option'))
         self.assertGreater(warm['below_mean_c'], cold['below_mean_c'])

@@ -78,6 +78,11 @@ class Understanding(unittest.TestCase):
         self.assertEqual(printer.reading(STATUS)['hotend'], 0.4)
         self.assertIsNone(printer.reading({'nozzle_diameter': 'N/A'})['hotend'])
 
+    def test_heat(self):
+        h = printer.reading({'chamber_temper': 36.0, 'bed_temper': 55, 'big_fan2_speed': '6', 'gcode_state': 'RUNNING', 'layer_num': 7})['heat']
+        self.assertEqual((h['chamber'], h['plate'], h['chamber_fan'], h['layer'], h['nozzle']), (36, 55, 40, 7, None))
+        self.assertIsNone(printer.reading({'chamber_temper': 'x', 'gcode_state': 'FINISH', 'layer_num': 7})['heat']['layer'])
+
 
 @unittest.skipUnless(helpers.PROFILES, 'needs Bambu Studio')
 class WhatIsLoaded(unittest.TestCase):

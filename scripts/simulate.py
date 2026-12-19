@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The accurate mode of the simulator: calculate how warm the plastic is during a print. Nothing goes to the printer.
 
-  simulate.py FILE [--estimate] [--here] [--voxel MM] [--chamber C] [--minutes N] [--plate N] [--ref FILE] [--rh [N=]VALUE]
+  simulate.py FILE [--estimate] [--here] [--voxel MM] [--chamber C] [--room C] [--minutes N] [--plate N] [--ref FILE] [--rh [N=]VALUE]
               [--effect [N=]NAME=STATE] [--json FILE]
 
 FILE is sliced: a .gcode file or a .gcode.3mf file. First gbench gives an estimate of the run time for each voxel size. --estimate
@@ -62,7 +62,7 @@ def main():
     ap.add_argument('file')
     ap.add_argument('--estimate', action='store_true')
     ap.add_argument('--here', action='store_true')
-    for n in ('--voxel', '--chamber', '--minutes'):
+    for n in ('--voxel', '--chamber', '--room', '--minutes'):
         ap.add_argument(n, type=float)
     ap.add_argument('--plate', type=int, default=1)
     ap.add_argument('--ref')
@@ -98,7 +98,7 @@ def main():
             print('error: no voxel size is fast enough: a person can make the limit higher (--minutes)', file=sys.stderr)
             return 2
         cmd += ['--accurate', '--voxel', str(voxel), '--json', os.path.abspath(a.json) if a.json else js]
-        cmd += ['--here'] * a.here + (['--chamber', str(a.chamber)] if a.chamber is not None else []) + (['--ref', a.ref] if a.ref else [])
+        cmd += ['--here'] * a.here + [x for k in ('chamber', 'room') if getattr(a, k) is not None for x in (f'--{k}', str(getattr(a, k)))] + (['--ref', a.ref] if a.ref else [])
         sys.stdout.flush()
         r = subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
         sys.stderr.write(r.stderr)

@@ -211,10 +211,23 @@ def slots(status):
     return out
 
 
+def heat(status):
+    """Temperatures (°C) and fans (%) that the printer reports now. `layer` is None if it does not print."""
+    def number(key):
+        try:
+            return float(status[key])
+        except (KeyError, TypeError, ValueError):
+            return None
+    fan = lambda key: None if number(key) is None else round(number(key) / 15 * 100)      # the printer sends 0 to 15
+    return {'chamber': number('chamber_temper'), 'plate': number('bed_temper'), 'nozzle': number('nozzle_temper'),
+            'part_fan': fan('cooling_fan_speed'), 'aux_fan': fan('big_fan1_speed'), 'chamber_fan': fan('big_fan2_speed'),
+            'layer': status.get('layer_num') if status.get('gcode_state') == 'RUNNING' else None}
+
+
 def reading(status):
     d = re.fullmatch(r'\d+(\.\d+)?', str(status.get('nozzle_diameter', '')))
     return {'slots': slots(status), 'hotend': float(d.group()) if d else None, 'hotend_material': status.get('nozzle_type') or None,
-            'state': status.get('gcode_state') or None}
+            'state': status.get('gcode_state') or None, 'heat': heat(status)}
 
 
 # ---------------------------------------------------------------- finding and reaching the printer
@@ -330,10 +343,10 @@ def same(s, item):
 
 def loaded(cfg, read=live):
     """What is on the printer: its own report where it gives one, [loaded] in config.toml for the rest.
-    Returns {'slots', 'hotend', 'plate', 'source', 'warnings', 'setup'}; `setup` is None, or what the user has to do
+    Returns {'slots', 'hotend', 'plate', 'source', 'warnings', 'setup', 'heat'}; `heat` is the report of `heat()` or None; `setup` is None, or what the user has to do
     so that the printer can be read. Slots that match the inventory carry its id."""
     mine = {k: filaments.spool(cfg['filaments'][i], k) if i else None for k, i in cfg['loaded']['slots'].items()}
-    out = {'hotend': cfg['loaded']['hotend'], 'plate': cfg['loaded']['plate'], 'source': 'config.toml', 'warnings': [], 'setup': None}
+    out = {'hotend': cfg['loaded']['hotend'], 'plate': cfg['loaded']['plate'], 'source': 'config.toml', 'warnings': [], 'setup': None, 'heat': None}
     if cfg['access_code_from'] == 'off':
         return dict(out, slots=[s for s in mine.values() if s])
     try:
@@ -362,7 +375,7 @@ def loaded(cfg, read=live):
         out['hotend'] = r['hotend']
     elif r['hotend'] and r['hotend'] != out['hotend']:
         out['warnings'].append(f"config.toml says the {out['hotend']:g} mm hot end is fitted, but the printer is set to {r['hotend']:g} mm. Used {out['hotend']:g} mm; correct whichever is wrong before printing")
-    return dict(out, slots=sorted(slots, key=lambda s: s['slot']), source='printer')
+    return dict(out, slots=sorted(slots, key=lambda s: s['slot']), source='printer', heat=r.get('heat'))
 
 
 def main():
@@ -383,6 +396,10 @@ def main():
     for s in r['slots']:
         print(f"{s['slot']:4s} {filaments.title(s):40s} {s['colour']}{' clear' if s['clear'] else ''}" + (f"  {s['remain']}% left" if s['remain'] >= 0 else '') + ('' if s.get('id') else '  (not in the inventory)'))
     print(f"hot end: {r['hotend'] or '?'} mm, plate: {r['plate'] or '?'}")
+    h = r['heat']
+    if h and h['chamber'] is not None:
+        print(f"air in the printer: {h['chamber']:.0f} °C" + ('' if h['plate'] is None else f", plate {h['plate']:.0f} °C")
+              + ('' if h['chamber_fan'] is None else f", chamber fan {h['chamber_fan']}%") + (f", layer {h['layer']}" if h['layer'] else ', no print'))
     if r['setup']:
         print('\n' + r['setup'])
     if '--save' in sys.argv:

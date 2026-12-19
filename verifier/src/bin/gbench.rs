@@ -27,7 +27,8 @@
 //!   --accurate        the accurate mode: all of the above, and then the heat
 //!   --here            permit the accurate mode on this computer (necessary outside CI), with at most 2 cores
 //!   --voxel MM        size of a voxel: 0.1 to 0.5 (default 0.2); voxels of half the size take 32 times as long
-//!   --chamber C       temperature of the air in the printer (default: an estimate from the plate)
+//!   --chamber C       temperature of the air in the printer (default: calculated from the plate and the chamber fan)
+//!   --room C          temperature around the printer (default 23)
 //!   --minutes N       do not start if the estimate is longer, and stop after this time (default 30)
 //!   --cores N         threads (default: all in CI, 2 outside)
 //!   --speed N         million voxels for each second and core, from the record of real run times
@@ -57,6 +58,7 @@ struct Args {
     here: bool,
     voxel: f64,
     chamber: Option<f64>,
+    room: f64,
     minutes: f64,
     cores: Option<usize>,
     speed: f64,
@@ -84,6 +86,7 @@ fn parse_args() -> Result<Args, String> {
         here: false,
         voxel: 0.2,
         chamber: None,
+        room: verifier::heat::ROOM,
         minutes: 30.0,
         cores: None,
         speed: verifier::heat::SPEED / 1e6,
@@ -135,11 +138,12 @@ fn parse_args() -> Result<Args, String> {
             "--estimate" => a.estimate = true,
             "--accurate" => a.accurate = true,
             "--here" => a.here = true,
-            "--voxel" | "--chamber" | "--minutes" | "--cores" | "--speed" => {
+            "--voxel" | "--chamber" | "--room" | "--minutes" | "--cores" | "--speed" => {
                 let v: f64 = val(&s)?.parse().map_err(|_| format!("{s} needs a number"))?;
                 let (low, high) = match s.as_str() {
                     "--voxel" => (0.1, 0.5),
                     "--chamber" => (0.0, 100.0),
+                    "--room" => (0.0, 50.0),
                     "--minutes" => (0.01, 360.0),
                     "--cores" => (1.0, 64.0),
                     _ => (1.0, 1e5),
@@ -150,6 +154,7 @@ fn parse_args() -> Result<Args, String> {
                 match s.as_str() {
                     "--voxel" => a.voxel = v,
                     "--chamber" => a.chamber = Some(v),
+                    "--room" => a.room = v,
                     "--minutes" => a.minutes = v,
                     "--cores" => a.cores = Some(v as usize),
                     _ => a.speed = v,
@@ -473,11 +478,11 @@ fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], sh
     if list[0].memory_mb > MAX_MEMORY {
         return Err(format!("voxels of {} mm need about {:.0} MB, the limit is {MAX_MEMORY} MB: use larger voxels", a.voxel, list[0].memory_mb));
     }
-    let o = HeatOptions { voxel: a.voxel, cores, chamber: a.chamber, max_seconds: a.minutes * 60.0 };
+    let o = HeatOptions { voxel: a.voxel, cores, chamber: a.chamber, room: a.room, max_seconds: a.minutes * 60.0 };
     let began = std::time::Instant::now();
     let h = heat(prog, timing, lim, materials, short, &o)?;
     let seconds = began.elapsed().as_secs_f64();
-    println!("\naccurate mode, voxel {} mm: heat data of filament {}, air {:.0} °C ({})", h.voxel_mm, h.filament, h.chamber_c, h.chamber_source);
+    println!("\naccurate mode, voxel {} mm: heat data of filament {}, air {:.0} °C, {:.0} to {:.0} ({})", h.voxel_mm, h.filament, h.chamber_c, h.chamber_range_c[0], h.chamber_range_c[1], h.chamber_source);
     for w in &h.warnings {
         println!("    warning: {w}");
     }
@@ -540,7 +545,8 @@ fn event_line(e: &Event) -> u32 {
     match e {
         Event::Move(m) => m.line,
         Event::Dwell { line, .. } | Event::Sync { line } | Event::ToolChange { line, .. } | Event::Temp { line, .. }
-        | Event::Fan { line, .. } => *line,
+        | Event::Fan { line, .. }
+        | Event::ChamberAuto { line, .. } => *line,
     }
 }
 

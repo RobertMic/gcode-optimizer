@@ -70,8 +70,10 @@ pub struct HeatOptions {
     /// mm
     pub voxel: f64,
     pub cores: usize,
-    /// Temperature of the air (°C).
+    /// Temperature of the air (°C). Without it, `Chamber` calculates it.
     pub chamber: Option<f64>,
+    /// Temperature around the printer (°C).
+    pub room: f64,
     /// Stop after this time (s).
     pub max_seconds: f64,
 }
@@ -115,8 +117,10 @@ pub struct Heat {
     /// Calculations for one voxel and one step: the work.
     pub work: f64,
     pub plastic_mm3: f64,
+    /// Mean for the beads, then the lowest and the highest.
     pub chamber_c: f64,
-    /// `option` or `assumed`
+    pub chamber_range_c: [f64; 2],
+    /// `option` or `calculated`
     pub chamber_source: &'static str,
     /// Filament that gives the heat data.
     pub filament: i32,
@@ -637,6 +641,65 @@ fn height_parts(z0: f64, z1: f64, s: f64) -> Vec<(usize, f64)> {
     (a..=b.max(a)).map(|k| (k, part(k).max(0.0) / all)).filter(|p| p.1 > 1e-6).collect()
 }
 
+/// Temperature of the room (°C), if nobody gives it.
+pub const ROOM: f64 = 23.0;
+
+/// How the air in one type of printer becomes warm.
+struct Enclosure {
+    /// Part of the heat flow of the air that goes to the plate. The other part goes through the walls.
+    from_plate: f64,
+    /// The electronics, the motors and the nozzle make the air warmer (°C).
+    from_printer: f64,
+    /// The chamber fan at full speed, compared with the plate and the walls together.
+    fan_flow: f64,
+    /// Time for 63% of a change (s).
+    time: f64,
+}
+
+/// Bambu Lab X1 Carbon, door and lid closed. The values fit temperatures that users measured (docs/findings/simulator.md):
+/// an estimate.
+const X1C: Enclosure = Enclosure { from_plate: 0.3, from_printer: 7.0, fan_flow: 3.0, time: 1200.0 };
+
+/// The air in the closed printer.
+struct Chamber {
+    air: f64,
+    room: f64,
+    bed: f64,
+    time: f64,
+    fan: f64,
+    auto: Option<(f64, f64)>,
+}
+
+impl Chamber {
+    fn new(room: f64) -> Chamber {
+        Chamber { air: room, room, bed: room, time: 0.0, fan: 0.0, auto: None }
+    }
+
+    fn fan(&self) -> f64 {
+        match self.auto {
+            Some((start, full)) => ((self.air - start) / (full - start).max(0.1)).clamp(0.0, 1.0),
+            None => self.fan,
+        }
+    }
+
+    fn go_to(&mut self, time: f64) {
+        while time - self.time > 1e-6 {
+            let dt = (time - self.time).min(5.0);
+            let out = X1C.fan_flow * self.fan();
+            let goal = self.room + (X1C.from_plate * (self.bed - self.room).max(0.0) + X1C.from_printer) / (1.0 + out);
+            self.air += (goal - self.air) * (1.0 - (-dt * (1.0 + out) / X1C.time).exp());
+            self.time += dt;
+        }
+    }
+}
+
+/// What one run gives.
+struct Done {
+    plastic: f64,
+    /// Mean, lowest and highest temperature of the air during the beads.
+    chamber: [f64; 3],
+}
+
 struct Run<'a> {
     prog: &'a Program,
     timing: &'a Timing,
@@ -647,7 +710,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// All beads of the print in their order of time. `below` gets the temperature that each bead finds.
-    fn run(&self, sim: &mut Sim, bbox: &BBox, below: &mut BTreeMap<(i32, i32), Below>) -> Result<f64, String> {
+    fn run(&self, sim: &mut Sim, bbox: &BBox, below: &mut BTreeMap<(i32, i32), Below>) -> Result<Done, String> {
         let (s, d) = (self.o.voxel, &self.data);
         let dt = s * s / (8.0 * d.diffusivity());
         let to_air = |h: f64| (h * dt / (d.density * d.specific_heat * s * 1e-3)) as f32;
@@ -655,13 +718,17 @@ impl Run<'_> {
         let mut r = Rates { solid: 0.125, air: to_air(TO_STILL_AIR), still: to_air(TO_AIR_BELOW), chamber: 0.0, bed: 25.0 };
         let (mut nozzle, mut plastic) = (220.0, 0.0);
         let (mut waits, mut clock) = (0.0, None::<f64>);
+        let mut chamber = Chamber::new(self.o.room);
+        let (mut sum, mut printing, mut low, mut high) = (0.0, 0.0, f64::MAX, f64::MIN);
         let began = std::time::Instant::now();
         for (i, ev) in self.prog.events.iter().enumerate() {
             let t0 = self.timing.start[i] + waits;
             waits += self.timing.thermal.get(i).copied().unwrap_or(0.0);
+            chamber.go_to(t0);
             let m = match ev {
                 Event::Temp { target, bed: true, .. } if *target > 0.0 => {
                     r.bed = *target as f32;
+                    chamber.bed = *target;
                     continue;
                 }
                 Event::Temp { target, bed: false, .. } if *target > 150.0 => {
@@ -672,10 +739,22 @@ impl Run<'_> {
                     r.air = to_air(TO_STILL_AIR + (TO_AIR - TO_STILL_AIR) * speed.clamp(0.0, 1.0));
                     continue;
                 }
+                Event::Fan { fan: 3, speed, .. } => {
+                    (chamber.fan, chamber.auto) = (*speed, None);
+                    continue;
+                }
+                Event::ChamberAuto { start, full, .. } => {
+                    chamber.auto = Some((*start, *full));
+                    continue;
+                }
                 Event::Move(m) if m.kind == MoveKind::Extrude && m.section == Section::Print && m.de > 0.0 => m,
                 _ => continue,
             };
-            r.chamber = self.o.chamber.unwrap_or_else(|| assumed_chamber(r.bed as f64)) as f32;
+            let air = self.o.chamber.unwrap_or(chamber.air);
+            r.chamber = air as f32;
+            (low, high) = (low.min(air), high.max(air));
+            sum += air * self.timing.dur[i];
+            printing += self.timing.dur[i];
             // The time before the first bead is not interesting.
             let mut end = clock.unwrap_or(t0 + dt);
             let dur = self.timing.dur[i].max(1e-9);
@@ -701,7 +780,7 @@ impl Run<'_> {
         for _ in 0..(AFTER / dt) as u64 {
             sim.step(&r, dt, self.o.cores);
         }
-        Ok(plastic)
+        Ok(Done { plastic, chamber: [sum / f64::max(printing, 1e-9), low, high] })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -749,11 +828,6 @@ impl Run<'_> {
     }
 }
 
-/// Estimate: the plate makes the air in the closed printer warmer. Nobody measured it.
-fn assumed_chamber(bed: f64) -> f64 {
-    25.0 + 0.25 * (bed - 25.0).max(0.0)
-}
-
 fn bounds(prog: &Program) -> Result<BBox, String> {
     BBox::of_print(prog, 1.0).ok_or("the file has no beads".into())
 }
@@ -793,7 +867,7 @@ pub fn estimate(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Mate
     let (_, data, _) = pick(materials, prog)?;
     let bbox = bounds(prog)?;
     let one = |&voxel: &f64| {
-        let o = HeatOptions { voxel, cores: 1, chamber: None, max_seconds: f64::MAX };
+        let o = HeatOptions { voxel, cores: 1, chamber: None, room: ROOM, max_seconds: f64::MAX };
         let mut sim = Sim::new(&bbox, voxel, WINDOW, data.glass_temperature, true);
         Run { prog, timing, lim, data, o }.run(&mut sim, &bbox, &mut BTreeMap::new())?;
         let blocks = sim.bx * sim.by * (sim.top / BLOCK + 1);
@@ -809,10 +883,10 @@ pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material
     let bbox = bounds(prog)?;
     let mut sim = Sim::new(&bbox, o.voxel, WINDOW, data.glass_temperature, false);
     let mut below = BTreeMap::new();
-    let plastic = Run { prog, timing, lim, data, o: o.clone() }.run(&mut sim, &bbox, &mut below)?;
+    let done = Run { prog, timing, lim, data, o: o.clone() }.run(&mut sim, &bbox, &mut below)?;
     let bond = sim.bond_result();
     if o.chamber.is_none() {
-        warnings.push("temperature in the chamber not known: an estimate from the temperature of the plate".into());
+        warnings.push("temperature in the chamber: calculated from the plate and the chamber fan, not measured".into());
     }
 
     let limit = data.glass_temperature.max(bed(prog)) + SOFT;
@@ -854,9 +928,10 @@ pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material
         step_s: o.voxel * o.voxel / (8.0 * data.diffusivity()),
         steps: sim.steps,
         work: sim.work,
-        plastic_mm3: plastic,
-        chamber_c: o.chamber.unwrap_or_else(|| assumed_chamber(bed(prog))),
-        chamber_source: if o.chamber.is_some() { "option" } else { "assumed" },
+        plastic_mm3: done.plastic,
+        chamber_c: o.chamber.unwrap_or(done.chamber[0]),
+        chamber_range_c: [done.chamber[1], done.chamber[2]],
+        chamber_source: if o.chamber.is_some() { "option" } else { "calculated" },
         filament,
         data,
         below_mean_c: sum / f64::max(weight, 1e-9),
@@ -1005,5 +1080,33 @@ mod tests {
         assert_eq!(p.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2]);
         assert!((p[0].1 - 0.6).abs() < 1e-6 && (p[1].1 - 0.4).abs() < 1e-6);
         assert_eq!(height_parts(0.0, 0.2, 0.2).len(), 1);
+    }
+
+    fn air(bed: f64, room: f64, auto: bool, hours: f64) -> f64 {
+        let mut c = Chamber::new(room);
+        c.bed = bed;
+        c.auto = auto.then_some((35.0, 40.0));
+        c.go_to(hours * 3600.0);
+        c.air
+    }
+
+    /// Temperatures that users measured in the closed printer, with the plate, the room, and the automatic chamber fan.
+    #[test]
+    fn chamber_like_the_measurements() {
+        for (bed, room, auto, measured) in [(55.0, 16.0, true, 35.0), (55.0, 22.0, false, 40.0), (100.0, 22.0, false, 50.0), (110.0, 21.0, false, 55.0)] {
+            let t = air(bed, room, auto, 4.0);
+            assert!((t - measured).abs() < 5.0, "plate {bed}, room {room}: {t} and not {measured}");
+        }
+    }
+
+    #[test]
+    fn chamber_fan_and_time() {
+        let (auto, off) = (air(55.0, 23.0, true, 4.0), air(55.0, 23.0, false, 4.0));
+        assert!((35.0..37.0).contains(&auto) && off > auto + 2.0, "{auto} {off}");
+        assert!(air(55.0, 23.0, false, 0.1) < off - 10.0);
+        let mut c = Chamber::new(23.0);
+        (c.bed, c.fan) = (100.0, 1.0);
+        c.go_to(4.0 * 3600.0);
+        assert!(c.air < air(100.0, 23.0, false, 4.0) - 10.0);
     }
 }

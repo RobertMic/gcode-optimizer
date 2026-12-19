@@ -98,6 +98,8 @@ pub enum Event {
     Temp { line: u32, target: f64, wait: bool, bed: bool, section: Section, tool: i32 },
     /// M106/M107. `fan`: 0 and 1 = part cooling, 2 = auxiliary, 3 = chamber. `speed` is 0 to 1.
     Fan { line: u32, fan: u8, speed: f64, section: Section },
+    /// M142 P1: the firmware sets the chamber fan, off below `start` and full from `full` (°C in the chamber).
+    ChamberAuto { line: u32, start: f64, full: f64, section: Section },
 }
 
 impl Event {
@@ -108,6 +110,7 @@ impl Event {
             Event::ToolChange { section, .. } => *section,
             Event::Temp { section, .. } => *section,
             Event::Fan { section, .. } => *section,
+            Event::ChamberAuto { section, .. } => *section,
             Event::Sync { .. } => Section::Print,
         }
     }
@@ -438,6 +441,12 @@ impl<'a> Interp<'a> {
                 let speed = if matches!(code, Code::M(107, _)) { 0.0 } else { p.get(b'S').unwrap_or(255.0) / 255.0 };
                 let fan = p.get(b'P').unwrap_or(0.0) as u8;
                 self.prog.events.push(Event::Fan { line, fan, speed: speed.clamp(0.0, 1.0), section: sec });
+            }
+            Code::M(142, 0) => {
+                let p = parse_params(rest);
+                if let (Some(start), Some(full)) = (p.get(b'R'), p.get(b'S')) {
+                    self.prog.events.push(Event::ChamberAuto { line, start, full, section: sec });
+                }
             }
             Code::M(204, 0) => {
                 let p = parse_params(rest);

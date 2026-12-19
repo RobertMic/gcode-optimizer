@@ -16,7 +16,7 @@
     },
     "shrinkage": {
       "state": "off",
-      "reason": "Only the accurate mode will use shrinkage."
+      "reason": "We have no data for this filament."
     },
     "sag": {
       "state": "like Bambu PLA Basic",

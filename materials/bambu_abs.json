@@ -17,8 +17,13 @@
       "source": "Estimate from the contact area only. One study of PLA found no effect of the layer time on the bond strength: Rapid Prototyping Journal, RPJ-04-2021-0101. We read only a summary."
     },
     "shrinkage": {
-      "state": "off",
-      "reason": "Only the accurate mode will use shrinkage."
+      "state": "on",
+      "source": "Estimate. We have no measured data for ABS. The curves have the form of PLA (Farh and Gribniak, Materials 18 (2025) 4537), moved to the glass temperature of ABS. Expansion is a usual value for ABS. The bond to the plate is the curve of PLA, moved in the same way.",
+      "expansion": 9e-5,
+      "poisson": 0.36,
+      "stiffness": [[25, 2000], [60, 1800], [80, 1600], [100, 1000], [110, 300], [120, 50], [130, 10], [140, 1]],
+      "yield_stress": [[25, 33.0], [60, 25.0], [80, 20.0], [100, 14.0], [110, 11.0], [120, 8.0], [130, 7.0]],
+      "plate_bond": [[25, 0.9], [90, 0.9], [100, 1.8], [120, 1.8], [130, 0.5]]
     },
     "sag": {
       "state": "on",

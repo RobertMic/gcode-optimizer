@@ -19,8 +19,13 @@
       "source": "Estimate from the contact area only. One study of PLA found no effect of the layer time on the bond strength: Rapid Prototyping Journal, RPJ-04-2021-0101. We read only a summary."
     },
     "shrinkage": {
-      "state": "off",
-      "reason": "Only the accurate mode will use shrinkage."
+      "state": "on",
+      "source": "Stiffness, yield stress, Poisson ratio and expansion: Farh and Gribniak, Materials 18 (2025) 4537, https://pmc.ncbi.nlm.nih.gov/articles/PMC12525860/, Table 3, another brand of PLA. Bond to the plate: calculated with our solver from the forces that removed cylinders from polyimide, Snapp and others, J. Manuf. Sci. Eng. 143 (2021) 094502, https://par.nsf.gov/servlets/purl/10291472, Fig. 3a (30 to 50 °C: 49 to 62 N, 60 °C: 97 N). Bambu's plates are not polyimide: low confidence.",
+      "expansion": 7.9e-5,
+      "poisson": 0.36,
+      "stiffness": [[25, 1860], [30, 1800], [40, 1727], [50, 1603], [60, 1000], [70, 300], [80, 50], [90, 10], [100, 1]],
+      "yield_stress": [[25, 25.0], [40, 25.0], [50, 18.9], [60, 15.3], [70, 11.7], [80, 8.2], [90, 7.0]],
+      "plate_bond": [[25, 0.9], [50, 0.9], [60, 1.8], [70, 1.8], [80, 1.8], [90, 0.5]]
     },
     "sag": {
       "state": "on",

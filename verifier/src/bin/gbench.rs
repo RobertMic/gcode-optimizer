@@ -19,8 +19,18 @@
 //!   --brief           one line per file
 //!   --rh [N=]VALUE    humidity where filament N was stored: dry, normal, wet or 0 to 100 (%); no N = all filaments
 //!   --ams-rh [N=]VALUE  the same, as measured by the AMS; --rh goes before it
-//!   --effect [N=]NAME=STATE  moisture, stringing, layer_bond, shrinkage or sag of filament N: on, off, "like MATERIAL"
+//!   --effect [N=]NAME=STATE  moisture, stringing, layer_bond, shrinkage, sag or heat of filament N: on, off, "like MATERIAL"
 //!   --m73 OUT         write a copy with M73 progress/remaining-time lines recomputed from this timing
+//!
+//! The accurate mode calculates the flow of heat between voxels. It can take many minutes:
+//!   --estimate        only give the run time of the accurate mode for each voxel size; does not start it
+//!   --accurate        the accurate mode: all of the above, and then the heat
+//!   --here            permit the accurate mode on this computer (necessary outside CI), with at most 2 cores
+//!   --voxel MM        size of a voxel: 0.1 to 0.5 (default 0.2); voxels of half the size take 32 times as long
+//!   --chamber C       temperature of the air in the printer (default: an estimate from the plate)
+//!   --minutes N       do not start if the estimate is longer, and stop after this time (default 30)
+//!   --cores N         threads (default: all in CI, 2 outside)
+//!   --speed N         million voxels for each second and core, from the record of real run times
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -42,6 +52,14 @@ struct Args {
     brief: bool,
     m73: Option<PathBuf>,
     materials: MaterialOptions,
+    estimate: bool,
+    accurate: bool,
+    here: bool,
+    voxel: f64,
+    chamber: Option<f64>,
+    minutes: f64,
+    cores: Option<usize>,
+    speed: f64,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -61,6 +79,14 @@ fn parse_args() -> Result<Args, String> {
         brief: false,
         m73: None,
         materials: MaterialOptions::default(),
+        estimate: false,
+        accurate: false,
+        here: false,
+        voxel: 0.2,
+        chamber: None,
+        minutes: 30.0,
+        cores: None,
+        speed: verifier::heat::SPEED / 1e6,
     };
     let mut it = std::env::args().skip(1);
     let mut file = None;
@@ -106,16 +132,55 @@ fn parse_args() -> Result<Args, String> {
             "--json" => a.json = Some(val("--json")?.into()),
             "--brief" => a.brief = true,
             "--m73" => a.m73 = Some(val("--m73")?.into()),
+            "--estimate" => a.estimate = true,
+            "--accurate" => a.accurate = true,
+            "--here" => a.here = true,
+            "--voxel" | "--chamber" | "--minutes" | "--cores" | "--speed" => {
+                let v: f64 = val(&s)?.parse().map_err(|_| format!("{s} needs a number"))?;
+                let (low, high) = match s.as_str() {
+                    "--voxel" => (0.1, 0.5),
+                    "--chamber" => (0.0, 100.0),
+                    "--minutes" => (0.01, 360.0),
+                    "--cores" => (1.0, 64.0),
+                    _ => (1.0, 1e5),
+                };
+                if !(low..=high).contains(&v) {
+                    return Err(format!("{s} must be {low} to {high}"));
+                }
+                match s.as_str() {
+                    "--voxel" => a.voxel = v,
+                    "--chamber" => a.chamber = Some(v),
+                    "--minutes" => a.minutes = v,
+                    "--cores" => a.cores = Some(v as usize),
+                    _ => a.speed = v,
+                }
+            }
             "-h" | "--help" => return Err(String::new()),
             _ if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => file = Some(PathBuf::from(s)),
         }
     }
     a.file = file.ok_or("no input file")?;
+    if a.accurate && !in_ci() && !a.here {
+        return Err("the accurate mode runs in CI. To run it on this computer, a person must ask for it: --here".into());
+    }
     if a.reference.is_some() || a.save_grid.is_some() {
         a.raster = true;
     }
     Ok(a)
+}
+
+/// The most memory that the accurate mode can use (MB; docs/SIMULATOR_SPEC.md, section 4).
+const MAX_MEMORY: f64 = 6000.0;
+
+fn in_ci() -> bool {
+    std::env::var("CI").is_ok_and(|v| v == "true")
+}
+
+/// Outside CI a person uses the computer at the same time: 2 cores at most.
+fn cores(a: &Args) -> usize {
+    let all = std::thread::available_parallelism().map_or(1, |n| n.get());
+    a.cores.unwrap_or(all).min(if in_ci() { all } else { 2.min(all) })
 }
 
 fn print_report(name: &str, r: &Report) {
@@ -202,7 +267,7 @@ fn main() -> ExitCode {
             if !e.is_empty() {
                 eprintln!("error: {e}");
             }
-            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(21).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(31).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
             return ExitCode::from(2);
         }
     };
@@ -363,6 +428,15 @@ fn main() -> ExitCode {
     }
     out["materials"] = serde_json::json!(materials);
     out["risks"] = serde_json::json!(risks);
+    if a.estimate || a.accurate {
+        match heat_part(&a, &cand, &lim, &materials, &short_layers(&facts, &lim)) {
+            Ok((name, value)) => out[name] = value,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     if let (Some(p), Some(g)) = (&a.png, &cand.grid) {
         if let Err(e) = g.write_top_png(&lim, p) {
             eprintln!("png: {e}");
@@ -374,6 +448,51 @@ fn main() -> ExitCode {
         }
     }
     if checks.result == Outcome::Fail { ExitCode::from(1) } else { ExitCode::SUCCESS }
+}
+
+/// The estimate, or the accurate mode: name and value for the report.
+fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], short: &[(i32, i32, i32)]) -> Result<(&'static str, serde_json::Value), String> {
+    let (prog, timing) = (&cand.program, &cand.timing);
+    let cores = cores(a);
+    let mut sizes = verifier::heat::SIZES.to_vec();
+    if a.accurate {
+        sizes = vec![a.voxel];
+    }
+    let list = estimate(prog, timing, lim, materials, &sizes, a.speed * 1e6 * cores as f64)?;
+    if !a.accurate {
+        println!("\naccurate mode, estimate for {cores} cores (limit {} minutes):", a.minutes);
+        for e in &list {
+            let word = if e.seconds > a.minutes * 60.0 { "  too long" } else { "" };
+            println!("    voxel {} mm: {} s, {:.0} MB{word}", e.voxel_mm, e.seconds.ceil(), e.memory_mb);
+        }
+        return Ok(("estimate", serde_json::json!({ "cores": cores, "limit_s": a.minutes * 60.0, "sizes": list })));
+    }
+    if list[0].seconds > a.minutes * 60.0 {
+        return Err(format!("voxels of {} mm need about {:.0} minutes, the limit is {} minutes: use larger voxels", a.voxel, list[0].seconds / 60.0, a.minutes));
+    }
+    if list[0].memory_mb > MAX_MEMORY {
+        return Err(format!("voxels of {} mm need about {:.0} MB, the limit is {MAX_MEMORY} MB: use larger voxels", a.voxel, list[0].memory_mb));
+    }
+    let o = HeatOptions { voxel: a.voxel, cores, chamber: a.chamber, max_seconds: a.minutes * 60.0 };
+    let began = std::time::Instant::now();
+    let h = heat(prog, timing, lim, materials, short, &o)?;
+    let seconds = began.elapsed().as_secs_f64();
+    println!("\naccurate mode, voxel {} mm: heat data of filament {}, air {:.0} °C ({})", h.voxel_mm, h.filament, h.chamber_c, h.chamber_source);
+    for w in &h.warnings {
+        println!("    warning: {w}");
+    }
+    println!("    below the new bead: mean {:.0} °C, hottest layer {:.0} °C (limit {:.0} °C)", h.below_mean_c, h.below_hottest_c, h.soft_c);
+    println!("    bond above {:.0} °C: median {:.1} s, worst tenth {:.1} s, shortest layer {:.1} s at {:.2} mm", h.data.glass_temperature, h.bond.median_s, h.bond.p10_s, h.bond.shortest_s, h.bond.shortest_z);
+    if h.count > 0 {
+        let r = &h.risks[0];
+        println!("R3 soft layer below: {} times; worst {:.0} °C, layers {} to {}, confidence {}, {}", h.count, r.value, r.layer, r.to_layer, r.confidence.word(), if r.in_fast { "also in the fast mode" } else { "not in the fast mode" });
+    }
+    for l in &h.only_fast {
+        println!("R3 of the fast mode, layers {} to {}: the heat calculation does not confirm it", l[0], l[1]);
+    }
+    // The run time is not in the report: the same print must always give the same report.
+    eprintln!("run time {seconds:.2} s, {cores} cores, work {:.0} million voxels", h.work / 1e6);
+    Ok(("heat", serde_json::json!(h)))
 }
 
 fn print_checks(c: &Checks) {

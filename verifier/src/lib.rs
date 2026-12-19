@@ -11,6 +11,7 @@
 
 pub mod checks;
 pub mod config;
+pub mod heat;
 pub mod machine;
 pub mod materials;
 pub mod parse;
@@ -23,8 +24,9 @@ pub mod scores;
 
 pub use checks::{check, Checks, Outcome, RefFacts};
 pub use config::{EmbeddedConfig, Limits};
+pub use heat::{estimate, heat, Heat, HeatOptions};
 pub use materials::{effect_option, humidity, materials, per_filament, Material, MaterialOptions};
-pub use risks::{risks, Facts, RiskResult};
+pub use risks::{short_layers, risks, Facts, RiskResult};
 pub use machine::{interpret, Event, InterpOptions, Move, MoveKind, Program, Section};
 pub use planner::{plan, Model, Thermal, Timing};
 pub use raster::{compare, rasterize, BBox, Equivalence, Grid, RasterOptions, RasterStats};

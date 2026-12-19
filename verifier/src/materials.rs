@@ -3,12 +3,13 @@
 //! Each effect of a material is `on` (we have data or an estimate for it), `like NAME` (it uses the data of another
 //! material, with low confidence) or `off` (it changes no score and gives no risk).
 
+use crate::heat::HeatData;
 use crate::EmbeddedConfig;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const EFFECTS: [&str; 5] = ["moisture", "stringing", "layer_bond", "shrinkage", "sag"];
+pub const EFFECTS: [&str; 6] = ["moisture", "stringing", "layer_bond", "shrinkage", "sag", "heat"];
 /// Relative humidity (%) that nobody measured or gave.
 const UNKNOWN_HUMIDITY: f64 = 50.0;
 /// The humidity at which the filament is dry: the first value of the studies.
@@ -210,6 +211,18 @@ impl Material {
 
     pub fn is_like(&self, effect: &str) -> bool {
         self.effects.get(effect).is_some_and(|e| e.state.starts_with("like "))
+    }
+
+    /// Heat data, for the `accurate` mode only.
+    pub fn heat(&self) -> Option<HeatData> {
+        let data = &self.effects.get("heat").filter(|_| self.is_on("heat"))?.data;
+        let get = |key: &str| data[key].as_f64().filter(|v| *v > 0.0);
+        Some(HeatData {
+            density: get("density")?,
+            specific_heat: get("specific_heat")?,
+            conductivity: get("conductivity")?,
+            glass_temperature: get("glass_temperature")?,
+        })
     }
 
     /// A moisture value at a humidity: on the line between the two measured points, and constant outside them.

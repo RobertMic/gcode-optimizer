@@ -467,6 +467,11 @@ fn too_soon(f: &Facts, lim: &Limits) -> Vec<Raw> {
     join(parts.collect(), |a, b| a.value < b.value)
 }
 
+/// Object, first layer and last layer of each finding "short_layer_time".
+pub fn short_layers(f: &Facts, lim: &Limits) -> Vec<(i32, i32, i32)> {
+    too_soon(f, lim).iter().map(|r| (r.object, r.layer, r.to_layer)).collect()
+}
+
 /// With the same slice: against the fan of the reference. Otherwise: against the lowest speed in the profile.
 fn wrong_fan(f: &Facts, reference: Option<&Facts>) -> (Vec<Raw>, Confidence) {
     let same = reference.filter(|r| f.config.same_as(&r.config));

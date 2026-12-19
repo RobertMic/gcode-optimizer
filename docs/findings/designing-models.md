@@ -30,6 +30,10 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - Put gauge pins in the fit test, each 0.5 mm thicker. The user finds the hole width without a calliper. Make each pin loose,
   with its own grip: in a row on one bar, the other pins hit the wall and no pin goes in. Check a gauge in use too, with
   the machine around it, not only its shape.
+- A split pin that prints on its side has a slot that is open on two sides. `--supports auto` gives support from the plate
+  only, so the upper half of the pin had none. `--supports everywhere` gave support in the slot. Not printed yet.
+- Print the fit test in the same plastic as the final part. The preset for Bambu ABS has `filament_shrink` 100%, so the
+  slicer does not correct shrinkage, and a size that fits in PLA can be different in ABS.
 
 ## Other ways (read on the web, 2026-12-19; not tried)
 

@@ -25,6 +25,14 @@
     "sag": {
       "state": "on",
       "source": "Estimate. We have no measured data: a test print must confirm it."
+    },
+    "heat": {
+      "state": "on",
+      "source": "Farh and Gribniak, Materials 18 (2025) 4537, https://pmc.ncbi.nlm.nih.gov/articles/PMC12525860/, Table 3. Another brand of PLA. The specific heat there goes from 1590 (25 °C) to 1950 (100 °C and more): we use a value between them. The glass temperature is a usual value for PLA, not from this study.",
+      "density": 1250,
+      "specific_heat": 1750,
+      "conductivity": 0.11,
+      "glass_temperature": 60
     }
   }
 }

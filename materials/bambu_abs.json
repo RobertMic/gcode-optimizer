@@ -23,6 +23,14 @@
     "sag": {
       "state": "on",
       "source": "Estimate. We have no measured data: a test print must confirm it."
+    },
+    "heat": {
+      "state": "on",
+      "source": "Li (2002), https://utw10945.utweb.utexas.edu/Manuscripts/2002/2002-45-Li.pdf, data of Rodriguez for ABS P400: conductivity 0.15 to 0.19, specific heat 1400 to 2400 for 50 to 250 °C. We read only a summary and use values between them. Density: a usual value. Glass temperature: Seppala and Migler, https://pmc.ncbi.nlm.nih.gov/articles/PMC5695713.",
+      "density": 1050,
+      "specific_heat": 1900,
+      "conductivity": 0.17,
+      "glass_temperature": 106.4
     }
   }
 }

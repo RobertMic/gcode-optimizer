@@ -21,6 +21,10 @@
     "sag": {
       "state": "like Bambu PLA Basic",
       "reason": "We have no data for this filament."
+    },
+    "heat": {
+      "state": "off",
+      "reason": "We have no heat data for this filament, and TPU is soft at all temperatures of the print."
     }
   }
 }

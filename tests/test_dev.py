@@ -41,7 +41,7 @@ class Dev(unittest.TestCase):
         with open(config, 'w') as f:
             f.write(text.replace(self.first, self.top))
         self.runs, self.result, self.during, self.started, self.jobs = [], 'success', None, [], []
-        self.built = []
+        self.built, self.secret = [], None
         for p in (mock.patch.dict(os.environ, ENV), mock.patch.multiple(dev, REPO=self.main, POLL=0, APPEAR=0, gh=self.gh, build=self.built.append), mock.patch('time.sleep')):
             p.start()
             self.addCleanup(p.stop)
@@ -56,12 +56,14 @@ class Dev(unittest.TestCase):
         self.git(folder, 'commit', '-q', '-m', name)
         return self.git(folder, 'rev-parse', 'HEAD')
 
-    def gh(self, *args, limit=60):
+    def gh(self, *args, limit=60, data=None):
         """The answers of GitHub. A run starts with `workflow run` only: here no push starts one."""
         if args[:3] == ('workflow', 'run', 'job.yml'):
             branch, inputs = args[4], dict(a.split('=', 1) for a in args[6::2])
             self.jobs.append(inputs)
             self.sent = self.git(self.github, 'ls-tree', '-r', '--name-only', branch).split()
+            if 'job/1.enc' in self.sent:
+                self.sealed = subprocess.run(['git', 'show', f'{branch}:job/1.enc'], cwd=self.github, check=True, capture_output=True).stdout
             self.runs.insert(0, {'databaseId': len(self.runs) + 1, 'headSha': '', 'status': 'completed', 'conclusion': self.result, 'displayTitle': f"job {inputs['id']}", 'headBranch': branch})
             return f'https://example.com/runs/{len(self.runs)}'
         if args[:2] == ('run', 'download'):
@@ -69,6 +71,14 @@ class Dev(unittest.TestCase):
                 os.mkdir(os.path.join(args[4], f'out-{m}'))
                 with open(os.path.join(args[4], f'out-{m}', 'job.json'), 'w') as f:
                     json.dump({'exit': 0, 'seconds': 5}, f)
+                if self.jobs[-1]['command'] == dev.SEALED:
+                    self.run_sealed(os.path.join(args[4], f'out-{m}'), str(m))
+            return ''
+        if args[:2] == ('secret', 'list'):
+            return 'JOB_KEY\t2026-01-01T00:00:00Z' if self.secret else ''
+        if args[:2] == ('secret', 'set'):
+            self.assertNotIn(data, args)
+            self.secret = data
             return ''
         if args[0] == 'cache':
             return ''
@@ -87,6 +97,30 @@ class Dev(unittest.TestCase):
             do()
         run = next(r for r in self.runs if str(r['databaseId']) == args[2])
         return json.dumps({'status': run['status'], 'conclusion': run['conclusion'], 'url': 'URL', 'headBranch': run.get('headBranch', 'change')})
+
+    def run_sealed(self, out, machine):
+        """What GitHub does: the real script, with the secret."""
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, '1.enc'), 'wb') as f:
+                f.write(self.sealed)
+            r = subprocess.run(['bash', os.path.join(helpers.ROOT, '.github', 'sealed-job.sh')], cwd=d, capture_output=True, text=True,
+                               env={**os.environ, 'COPYFILE_DISABLE': '1', 'IN': d, 'OUT': out, 'JOB_KEY': self.secret, 'MACHINE': machine})
+        self.public = r.stdout + r.stderr
+
+    def keychain(self):
+        """A stand-in for `security`, which keeps one key in a file. The real keychain is never touched."""
+        tools, self.kept = os.path.join(self.top, 'tools'), os.path.join(self.top, 'kept')
+        os.mkdir(tools)
+        with open(os.path.join(tools, 'security'), 'w') as f:
+            f.write(f'#!/bin/sh\nif [ "$1" = -i ]; then sed "s/.* //" > "{self.kept}"; else cat "{self.kept}" 2>/dev/null || exit 44; fi\n')
+        os.chmod(os.path.join(tools, 'security'), 0o755)
+        p = mock.patch.dict(os.environ, {'PATH': tools + os.pathsep + os.environ['PATH']})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def key(self):
+        with open(self.kept) as f:
+            return f.read().strip()
 
     def run_dev(self, *args, code=0):
         out = io.StringIO()
@@ -254,6 +288,52 @@ class Dev(unittest.TestCase):
         for args in ([], ['--get', '1', '--', 'true']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.run_dev('job', *args)
+
+    def test_key(self):
+        """The key goes to the keychain and to GitHub, and is never shown."""
+        self.keychain()
+        self.assertIn('keychain: no\nGitHub: no', self.run_dev('key', code=1))
+        out = self.run_dev('key', '--new')
+        first = self.key()
+        self.assertRegex(first, '^[0-9a-f]{64}$')
+        self.assertEqual(self.secret, first)
+        self.run_dev('key', '--new', code=1)
+        self.assertEqual(self.key(), first)
+        out += self.run_dev('key', '--replace') + self.run_dev('key')
+        self.assertNotEqual(self.key(), first)
+        self.assertEqual(self.secret, self.key())
+        for k in (first, self.key()):
+            self.assertNotIn(k, out)
+
+    def test_private_job(self):
+        """Nothing of the files, the command and the results is public, and the results come back open."""
+        self.keychain()
+        note = os.path.join(self.top, 'Secret name.txt')
+        with open(note, 'w') as f:
+            f.write('secret words')
+        job = ['job', '--private', '--machines', '2', '--send', note, '--', 'cat "$IN/1.txt" | tee "$OUT/copy-$MACHINE"; echo "key:$JOB_KEY:"']
+        self.assertIn('./dev key', self.run_dev(*job, code=1))
+        self.assertEqual(self.jobs, [])
+        self.run_dev('key', '--new')
+        out = self.run_dev(*job)
+        self.assertEqual((self.jobs[0]['command'], self.sent), ('.github/sealed-job.sh', ['.gitignore', 'job/1.enc', 'verifier/Cargo.toml']))
+        self.assertTrue(self.sealed.startswith(b'Salted__'))
+        self.assertEqual(self.public, '')
+        self.assertNotIn(self.key(), out)
+        folder = os.path.join(self.main, 'runs', 'jobs', self.jobs[0]['id'], 'out-1')
+        self.assertEqual(sorted(os.listdir(folder)), ['copy-1', 'job.json', 'log.txt'])
+        with open(os.path.join(folder, 'log.txt')) as f:
+            self.assertEqual(f.read(), 'secret wordskey::\n')
+
+    def test_private_job_with_another_key(self):
+        self.keychain()
+        self.run_dev('key', '--new')
+        with mock.patch.object(dev.time, 'strftime', return_value='1'):
+            self.run_dev('job', '--private', '--no-wait', '--', 'true')
+        with open(self.kept, 'w') as f:
+            f.write('other')
+        self.assertIn('does not open result.enc of out-0', self.run_dev('job', '--get', '1', code=1))
+        self.assertTrue(os.path.exists(os.path.join(self.main, 'runs', 'jobs', '1', 'out-0', 'result.enc')))
 
     def test_list(self):
         self.assertIn('no worktrees', self.run_dev('list'))

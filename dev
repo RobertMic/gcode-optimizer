@@ -16,14 +16,18 @@ usage: ./dev new NAME             a worktree and branch from the latest main, wi
        ./dev job [NAME] -- COMMAND  run a command on GitHub's machines, with the last commit, and get its results. Not a
                                   test. Without NAME and outside a worktree it uses the main checkout. Everything is public
               --send FILE ...         models (.3mf, .stl) without their names and texts, or encrypted files (.enc)
+              --private               encrypt the files and the command, and decrypt the results. Only the code is public
               --machines N            the same command on N machines (1); each gets its number, $MACHINE
               --minutes N             stop it after this time (60, at most 350)
               --no-wait               only start it
        ./dev job --get RUN        wait for a job that is started, get its results and remove its branch
+       ./dev key                  say if the key for --private is in the keychain and on GitHub. It never shows the key
+              --new                   make it, if there is none
+              --replace               make a new one, as the old one leaked or is lost. Ask the user first
 
 NAME is a branch or the folder of its worktree. Without it, the command uses the worktree you are in.
 COMMAND reads $IN/1.3mf, $IN/2.stl ... (the files of --send, in their order) and writes its results to $OUT. They go to
-runs/jobs/ID/out-MACHINE in the main checkout, with log.txt. Write a command with a variable or a pipe as one text: '...'.
+runs/jobs/ID/out-MACHINE in the main checkout, with log.txt. With --private, all types of files can go. Write a command with a variable or a pipe as one text: '...'.
 It never removes work that is not in main, and it never goes around a rule of GitHub. Exit 1: it stopped; the last line
 says why. Exit 2: wrong options.
 """
@@ -34,13 +38,16 @@ if sys.version_info < (3, 11):      # macOS's own python3 is older
     if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
         os.execv(new, [new] + sys.argv)
     sys.exit('needs Python 3.11 or newer')
-import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, json, os, re, secrets, shlex, shutil, subprocess, sys, tarfile, tempfile, time
 
 REPO = os.path.dirname(os.path.realpath(__file__))      # any worktree of the project
 WORKFLOW = 'tests.yml'
 JOB = 'job.yml'
 POLL = 15           # seconds between two looks at a run
 APPEAR = 60         # seconds that a run may need to show up after a push
+SEALED = '.github/sealed-job.sh'
+AES = ['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-pass', 'env:JOB_KEY']       # as in sealed-job.sh
+KEY = ['-s', 'gcode-optimizer', '-a', 'job-key']        # its place in the keychain
 PRIVATE = ('projects/', 'prints/', 'runs/')
 BUILT = re.compile(r'(^|/)(verifier/target|__pycache__)/|(^|/)\.DS_Store$')      # ignored files that nobody will miss
 OFFLINE = re.compile(r'unable to access|timed? ?out|could not resolve|connection|error connecting|HTTP 5\d\d', re.I)
@@ -54,11 +61,11 @@ def say(text):
     print(text, flush=True)
 
 
-def call(cmd, cwd, tries=1, limit=None, env=None):
+def call(cmd, cwd, tries=1, limit=None, env=None, data=None):
     """The result of a command. Only a network fault is tried again."""
     for left in reversed(range(tries)):
         try:
-            r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limit, env=env and {**os.environ, **env})
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, input=data, timeout=limit, env=env and {**os.environ, **env})
         except subprocess.TimeoutExpired:
             r = subprocess.CompletedProcess(cmd, 1, '', f'{" ".join(cmd[:2])}: connection timed out')
         except FileNotFoundError:
@@ -86,8 +93,8 @@ def remote(cwd, *args):
     return call(['git', *args], cwd, tries=3, limit=90)
 
 
-def gh(*args, limit=60):
-    return done(call(['gh', *args], main_checkout(), tries=5, limit=limit))
+def gh(*args, limit=60, data=None):
+    return done(call(['gh', *args], main_checkout(), tries=5, limit=limit, data=data))
 
 
 # --- worktrees
@@ -259,6 +266,71 @@ def ci(folder, branch, only=None, again=False):
     wait(run or start(branch))
 
 
+# --- the key of private jobs. No function prints it or puts it in a command line: other programs can read that
+
+def key():
+    """The key, or None."""
+    r = call(['security', 'find-generic-password', *KEY, '-w'], REPO)
+    if r.returncode not in (0, 44):     # 44: there is no such entry
+        raise Stop(f'the keychain did not give the key: {r.stderr.strip()}')
+    return r.stdout.strip() or None
+
+
+def key_on_github():
+    return any(l.split()[:1] == ['JOB_KEY'] for l in gh('secret', 'list').splitlines())
+
+
+def new_key(replace):
+    if key() and not replace:
+        raise Stop('there is a key. If it leaked, ask the user, then: ./dev key --replace')
+    fresh = secrets.token_hex(32)
+    r = call(['security', '-i'], REPO, data=f'add-generic-password -U {" ".join(KEY)} -w {fresh}\n')
+    if key() != fresh:
+        raise Stop(f'the keychain did not take the new key: {r.stderr.replace(fresh, "KEY").strip()}')
+    try:
+        gh('secret', 'set', 'JOB_KEY', data=fresh)
+    except Stop as e:
+        raise Stop(f'the new key is in the keychain, but not on GitHub. Repeat with --replace. {e}')
+
+
+def state_of_key():
+    here, there = bool(key()), key_on_github()
+    say(f'keychain: {"yes" if here else "no"}\nGitHub: {"yes" if there else "no"}')
+    if not (here and there):
+        raise Stop(f'the key is not complete. Ask the user, then: ./dev key {"--replace" if here else "--new"}')
+
+
+def seal(files, line, out):
+    """One encrypted file with the files and the command, for sealed-job.sh."""
+    with tempfile.TemporaryDirectory() as d:
+        script, plain = os.path.join(d, 'run.sh'), os.path.join(d, 'plain')
+        with open(script, 'w') as f:
+            f.write(f'set -o pipefail\n{line}\n')
+        with tarfile.open(plain, 'w:gz') as t:
+            t.add(script, 'run.sh')
+            for i, f in enumerate(files, 1):
+                if not os.path.isfile(f):
+                    raise Stop(f'no file {f}')
+                t.add(os.path.realpath(f), f'{i}{os.path.splitext(f)[1].lower()}')
+        done(call([*AES, '-salt', '-in', plain, '-out', out], d, env={'JOB_KEY': key()}))
+
+
+def unseal(folder):
+    """Put the contents of result.enc beside it. False: the key does not open it."""
+    sealed = os.path.join(folder, 'result.enc')
+    with tempfile.TemporaryDirectory() as d:
+        plain = os.path.join(d, 'plain')
+        if call([*AES, '-d', '-in', sealed, '-out', plain], d, env={'JOB_KEY': key() or ''}).returncode:
+            return False
+        try:
+            with tarfile.open(plain) as t:
+                t.extractall(folder, filter='data')
+        except tarfile.ReadError:       # a wrong key sometimes gives noise and no error
+            return False
+    os.remove(sealed)
+    return True
+
+
 # --- one command on GitHub, no test
 
 def pack(files, folder):
@@ -272,22 +344,24 @@ def pack(files, folder):
         if kind == '.enc':
             with open(f, 'rb') as e:
                 if e.read(8) != b'Salted__':
-                    raise Stop(f'{f} is not encrypted with openssl enc: .agents/skills/run-remote-job/SKILL.md')
+                    raise Stop(f'{f} is not encrypted with openssl enc. Send the original with --private')
             shutil.copyfile(f, os.path.join(folder, names[-1]))
             continue
         r = call([sys.executable, '-B', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts', 'anonymize.py'), os.path.abspath(f), os.path.join(folder, names[-1])], folder)
         if r.returncode:
-            raise Stop(f'{f} is {r.stderr.strip()}\nnothing is sent. To encrypt it: .agents/skills/run-remote-job/SKILL.md')
+            raise Stop(f'{f} is {r.stderr.strip()}\nnothing is sent. To encrypt it: --private')
     return names
 
 
-def job(folder, command, send=(), machines=1, minutes=60, get=True):
+def job(folder, command, send=(), machines=1, minutes=60, get=True, private=False):
     line = command[0] if len(command) == 1 else shlex.join(command)
     if re.search(r'(^|[\s\'"=:(]|\./)(%s)' % '|'.join(PRIVATE), line) or os.path.expanduser('~') in line:
-        raise Stop('the command is public and names a private folder. Send files with --send, and use $IN and $OUT')
+        raise Stop('the command names a private folder, which GitHub does not have. Send files with --send, and use $IN and $OUT')
     for f in send:
         if os.path.basename(f) in line:
             raise Stop(f'the command names {os.path.basename(f)}. On GitHub that file is $IN/{send.index(f) + 1}{os.path.splitext(f)[1].lower()}')
+    if private and not (key() and key_on_github()):
+        raise Stop('there is no complete key for --private: ./dev key')
     done(remote(folder, 'fetch', '--prune', 'origin'))
     check(folder)
     left = git(folder, 'status', '--porcelain').splitlines()
@@ -297,7 +371,12 @@ def job(folder, command, send=(), machines=1, minutes=60, get=True):
     branch, sha = f'job/{name}', git(folder, 'rev-parse', 'HEAD')
     with tempfile.TemporaryDirectory() as d:
         os.mkdir(os.path.join(d, 'in'))
-        names = pack(send, os.path.join(d, 'in'))
+        if private:
+            names = ['1.enc']
+            seal(send, line, os.path.join(d, 'in', '1.enc'))
+            line = SEALED
+        else:
+            names = pack(send, os.path.join(d, 'in'))
         if names:       # a commit that only the branch of the job has; the worktree does not change
             index = {'GIT_INDEX_FILE': os.path.join(d, 'index')}
             do = lambda *a: done(call(['git', *a], folder, env=index))
@@ -334,7 +413,10 @@ def results(run):
             except Stop as e:
                 raise Stop(f"the job ended with \"{r['conclusion']}\", and its results did not come: {e}\n{r['url']}")
             shutil.copytree(d, folder)
+    shut = []
     for m in sorted(os.listdir(folder), key=lambda m: (len(m), m)):
+        if os.path.exists(os.path.join(folder, m, 'result.enc')) and not unseal(os.path.join(folder, m)):
+            shut.append(m)
         try:
             with open(os.path.join(folder, m, 'job.json')) as f:
                 j = json.load(f)
@@ -342,6 +424,8 @@ def results(run):
         except FileNotFoundError:
             say(f'{m}: the command did not end')
     say(f'results: {folder}')
+    if shut:
+        raise Stop(f'the key in the keychain does not open result.enc of {", ".join(shut)}')
     if r['conclusion'] != 'success':
         raise Stop(f"the job ended with \"{r['conclusion']}\": {r['url']}")
 
@@ -427,9 +511,9 @@ def clean(folder, branch):
 def main():
     p = argparse.ArgumentParser(prog='./dev', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
     sub = p.add_subparsers(dest='do', required=True, metavar='', help=argparse.SUPPRESS)
-    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update', 'job'):
+    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update', 'job', 'key'):
         s = sub.add_parser(name)
-        if name not in ('list', 'update'):
+        if name not in ('list', 'update', 'key'):
             s.add_argument('name', metavar='NAME', nargs=None if name in ('new', 'clean') else '?')
         if name == 'ci':
             s.add_argument('--only', metavar='quick|SAMPLE')
@@ -438,10 +522,15 @@ def main():
             s.add_argument('--keep', action='store_true')
         if name == 'job':
             s.add_argument('--send', nargs='+', default=[], metavar='FILE')
+            s.add_argument('--private', action='store_true')
             s.add_argument('--machines', type=int, default=1, choices=range(1, 101), metavar='N')
             s.add_argument('--minutes', type=int, default=60, choices=range(1, 351), metavar='N')
             s.add_argument('--no-wait', action='store_true')
             s.add_argument('--get', type=int, metavar='RUN')
+        if name == 'key':
+            g = s.add_mutually_exclusive_group()
+            g.add_argument('--new', action='store_true')
+            g.add_argument('--replace', action='store_true')
     if not sys.argv[1:]:
         p.print_help()
         return 2
@@ -473,7 +562,11 @@ def main():
             results(a.get)
         elif a.do == 'job':
             folder = pick(a.name)[0] if a.name or any(inside(t[0]) for t in trees()[1:]) else main_checkout()
-            job(folder, command, a.send, a.machines, a.minutes, not a.no_wait)
+            job(folder, command, a.send, a.machines, a.minutes, not a.no_wait, a.private)
+        elif a.do == 'key':
+            if a.new or a.replace:
+                new_key(a.replace)
+            state_of_key()
     except Stop as e:
         print(f'stopped: {e}', file=sys.stderr)
         return 1

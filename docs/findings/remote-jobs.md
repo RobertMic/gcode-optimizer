@@ -42,6 +42,8 @@ repository; B does not change that. Sources: [limits](https://docs.github.com/en
 - `max-parallel: 6`: 20 jobs can run at the same time, and a run of the tests needs 14.
 - Each branch has its own caches, and a slicer cache has 229 MB of the 10 GB that GitHub gives. Thus a job removes its caches.
 - The key is not in the command line of any program, as other programs on the Mac can read that.
+- `./dev job --private` encrypts and decrypts by itself. The user wants to run no commands for it (2026-12-19). An assistant uses the key through
+  `./dev` and never sees it. It makes or replaces the key only after a yes of the user.
 
 ## Not done
 

@@ -38,7 +38,7 @@ description: Run a heavy or long computation of gcode-optimizer on GitHub's mach
 | Part | Meaning |
 |---|---|
 | `NAME` | The worktree whose last commit goes to GitHub. Without it: the one you are in, else the main checkout |
-| `--send FILE ...` | `.3mf` and `.stl`: a clean copy. `.enc`: as it is. Other types are refused |
+| `--send FILE ...` | `.3mf` and `.stl`: a clean copy. `.enc`: as it is. Other types are refused. Paths start at the folder you are in; a worktree has no `projects/`, so use the full path there |
 | `--machines N` | The same command on N machines, 1 to 100. At most 6 run at the same time, the others wait |
 | `--minutes N` | Stops each machine after this time: 60, at most 350 |
 | `--no-wait` | Only starts it, and prints the number RUN |

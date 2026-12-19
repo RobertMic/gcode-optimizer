@@ -275,7 +275,7 @@ def pack(files, folder):
                     raise Stop(f'{f} is not encrypted with openssl enc: .agents/skills/run-remote-job/SKILL.md')
             shutil.copyfile(f, os.path.join(folder, names[-1]))
             continue
-        r = call([sys.executable, '-B', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts', 'anonymize.py'), f, os.path.join(folder, names[-1])], folder)
+        r = call([sys.executable, '-B', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts', 'anonymize.py'), os.path.abspath(f), os.path.join(folder, names[-1])], folder)
         if r.returncode:
             raise Stop(f'{f} is {r.stderr.strip()}\nnothing is sent. To encrypt it: .agents/skills/run-remote-job/SKILL.md')
     return names

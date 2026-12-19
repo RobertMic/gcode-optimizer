@@ -220,7 +220,7 @@ class Dev(unittest.TestCase):
         folder = self.new()
         before = self.git(folder, 'rev-parse', 'HEAD')
         model = os.path.join(helpers.ROOT, 'tests', 'samples', 'sign.3mf')
-        out = self.run_dev('job', 'change', '--machines', '2', '--send', model, '--', 'cat "$IN/1.3mf" > "$OUT/x"')
+        out = self.run_dev('job', 'change', '--machines', '2', '--send', os.path.relpath(model), '--', 'cat "$IN/1.3mf" > "$OUT/x"')
         self.assertIn('out-1: exit 0, 5 s', out)
         self.assertEqual(self.jobs[0]['command'], 'cat "$IN/1.3mf" > "$OUT/x"')
         self.assertEqual(json.loads(self.jobs[0]['machines']), [0, 1])

@@ -214,9 +214,46 @@ bridges and support placement in Preview before printing.
 
 ## Testing
 
+Here, while working, run the quick tests (about a minute, no sample prints):
+
 ```bash
-python3 tests/run.py
+python3 tests/run.py --quick
 ```
+
+The full suite runs on GitHub's Macs, so it does not slow this one down. It runs only when asked, and tests what has
+been pushed, not what is only in this folder. Commit to a branch and push it:
+
+```bash
+git switch -c my-change
+```
+
+```bash
+git push -u origin my-change
+```
+
+```bash
+gh workflow run tests.yml --ref my-change
+```
+
+That prints a link to the run; the number at its end is the run id. To wait for the result, and to read what failed:
+
+```bash
+gh run watch RUN_ID --exit-status
+```
+
+```bash
+gh run view RUN_ID --log-failed
+```
+
+| To test | Add |
+|---|---|
+| A particular commit (give the full SHA) | `-f ref=$(git rev-parse HEAD)` |
+| One sample print | `-f only=sign` |
+| Everything but the sample prints | `-f only=quick` |
+
+The same is under **Actions > tests > Run workflow** on GitHub. The run uses the Bambu Studio version named in
+`.github/workflows/tests.yml`; change it there after updating the app here. The repository is public, so what you push can be
+read by anyone: never commit anything from `projects/`. `python3 tests/run.py` still runs everything here if GitHub is down.
 
 When a working model reveals a bug or an interesting result worth verifying again, move the original
 `.3mf` or `.stl` from `projects/` to `tests/samples/` and commit it. The suite then tests it at three slider positions.

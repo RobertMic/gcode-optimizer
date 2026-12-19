@@ -30,7 +30,7 @@ The simulator is an extension of `gbench`.
 | D6 | The humidity in the AMS is a sufficient estimate of the filament condition. A person can give a different value. |
 | D7 | A person can turn off each estimated effect, or use the data of a different material. |
 | D8 | All ideas for algorithms are permitted. Each algorithm is optional for each print. |
-| D9 | The repository can be public. We remove personal data before that, but not now. |
+| D9 | The repository is public. It must not contain personal data. |
 
 ## 3. Terms
 

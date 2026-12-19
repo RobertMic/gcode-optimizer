@@ -24,38 +24,10 @@ env:
   BAMBU_SHA256: cf648a95858fb630e1353c4987038df60d6caab693f18411fb95fb809f2d6926
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      parts: ${{ steps.parts.outputs.parts }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-      - id: parts
-        env:
-          ONLY: ${{ inputs.only }}
-        # one job for each sample print and one for everything else, so that they run side by side
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, pathlib
-          only = os.environ['ONLY'].strip() or 'all'
-          samples = sorted(p.name for p in pathlib.Path('tests/samples').iterdir() if p.suffix.lower() in ('.3mf', '.stl'))
-          parts = ['--quick'] + samples if only == 'all' else ['--quick'] if only == 'quick' else [s for s in samples if only in s]
-          if not parts:
-              raise SystemExit(f'no sample matches "{only}"')
-          print('parts=' + json.dumps(parts))
-          PY
-
+  # one Mac for everything: several jobs sat waiting for a free one. tests/run.py runs its parts side by side.
   test:
-    needs: plan
-    name: ${{ matrix.part == '--quick' && 'unit, Rust and swap tests' || matrix.part }}
     runs-on: macos-26
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -82,5 +54,10 @@ jobs:
         run: cargo build --release --manifest-path verifier/Cargo.toml
       - name: Test
         env:
-          PART: ${{ matrix.part }}
-        run: python3 tests/run.py "$PART"
+          ONLY: ${{ inputs.only }}
+        run: |
+          case "${ONLY:-all}" in
+            all) python3 tests/run.py ;;
+            quick) python3 tests/run.py --quick ;;
+            *) python3 tests/run.py "$ONLY" ;;
+          esac

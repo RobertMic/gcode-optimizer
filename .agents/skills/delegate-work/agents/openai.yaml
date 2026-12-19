@@ -1,0 +1,3 @@
+interface:
+  display_name: "Delegate work"
+  short_description: "Plan with an expensive model, carry out with a cheaper one"

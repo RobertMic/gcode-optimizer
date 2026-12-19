@@ -35,11 +35,15 @@ the keychain commands drift from `printer.py`, or something private lands in the
 python3 tests/run.py --quick
 ```
 
-while working (about a minute), and before you finish everything (about four minutes; `tests/run.py NAME` runs one sample):
+while working (about a minute); `python3 tests/run.py NAME` runs one sample print. Do not run the whole suite on the Mac.
+Before you finish, run it on GitHub: commit to a branch, push it, then
 
 ```bash
-python3 tests/run.py
+gh workflow run tests.yml --ref BRANCH
 ```
+
+and `gh run watch RUN_ID --exit-status` in the background (docs/WORKFLOW.md, "Testing"). The repository is public: look at
+what you are about to push, and never commit anything from `projects/`.
 
 After changing Rust, build first: `cd verifier && PATH=/opt/homebrew/opt/rustup/bin:$PATH cargo build --release`.
 After changing the time model: `python3 scripts/calibrate.py runs/n04 runs/polysonic`.
@@ -65,4 +69,4 @@ python3 scripts/look.py inputs/boarding_pass.3mf prints/boarding_pass/boarding_p
 The user asked for this: write down as much as possible, so that a future session can pick up where you left off. Before you finish, add to
 `docs/FINDINGS.md` what you learned, how you know it, what did not work, and update "To do next". Keep this instruction in this skill.
 
-Done means: tests pass, you looked at a print, the docs match the code, and the findings are written down. Say plainly what you did not check.
+Done means: the full suite passed on GitHub, you looked at a print, the docs match the code, and the findings are written down. Say plainly what you did not check.

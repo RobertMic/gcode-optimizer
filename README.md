@@ -7,7 +7,7 @@ python3 scripts/autoprint.py projects/MODEL.3mf --want quality,speed --open
 ```
 
 **[docs/WORKFLOW.md](docs/WORKFLOW.md)** explains how to use it: the sliders, your inventory in `config.toml`,
-swapping parts, reading the printer, and the tests. LLMs follow `.agents/skills/optimize-3d-print/SKILL.md`.
+swapping parts, reading the printer, and the tests (quick ones here, the full suite on GitHub when asked). LLMs follow `.agents/skills/optimize-3d-print/SKILL.md`.
 Every command is in **[docs/CLI.md](docs/CLI.md)**, everything learned so far in **[docs/FINDINGS.md](docs/FINDINGS.md)**.
 
 Keep working models in `projects/` (create it locally if needed). Git ignores this folder, and tests,

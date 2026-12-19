@@ -1,0 +1,86 @@
+# The full test suite on GitHub's Macs, run only when asked. Usage: docs/WORKFLOW.md, "Testing".
+name: tests
+run-name: "tests: ${{ inputs.only }} @ ${{ inputs.ref || github.ref_name }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or full commit SHA to test (empty = the branch chosen above)
+        type: string
+        default: ''
+      only:
+        description: '"all", "quick" (no sample prints) or part of a sample name'
+        type: string
+        default: all
+
+permissions:
+  contents: read
+
+env:
+  # the Bambu Studio version this is developed against; its G-code and profiles are what the tests check
+  BAMBU_VERSION: v02.08.02.61
+  BAMBU_DMG: Bambu_Studio_mac-v02.08.02.61-20260820225108.dmg
+  BAMBU_SHA256: cf648a95858fb630e1353c4987038df60d6caab693f18411fb95fb809f2d6926
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - id: parts
+        env:
+          ONLY: ${{ inputs.only }}
+        # one job for each sample print and one for everything else, so that they run side by side
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, pathlib
+          only = os.environ['ONLY'].strip() or 'all'
+          samples = sorted(p.name for p in pathlib.Path('tests/samples').iterdir() if p.suffix.lower() in ('.3mf', '.stl'))
+          parts = ['--quick'] + samples if only == 'all' else ['--quick'] if only == 'quick' else [s for s in samples if only in s]
+          if not parts:
+              raise SystemExit(f'no sample matches "{only}"')
+          print('parts=' + json.dumps(parts))
+          PY
+
+  test:
+    needs: plan
+    name: ${{ matrix.part == '--quick' && 'unit, Rust and swap tests' || matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/bambu.dmg
+          key: bambu-${{ env.BAMBU_VERSION }}
+      - name: Install Bambu Studio
+        run: |
+          dmg="$RUNNER_TEMP/bambu.dmg"
+          [ -f "$dmg" ] || curl -fsSL --retry 3 -o "$dmg" "https://github.com/bambulab/BambuStudio/releases/download/$BAMBU_VERSION/$BAMBU_DMG"
+          echo "$BAMBU_SHA256  $dmg" | shasum -a 256 -c -
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt"
+          cp -R "$RUNNER_TEMP/mnt/BambuStudio.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          # without these the tests that need Bambu Studio would be skipped, and the run would still pass
+          test -x /Applications/BambuStudio.app/Contents/MacOS/BambuStudio
+          test -d /Applications/BambuStudio.app/Contents/Resources/profiles/BBL
+      - name: Build gbench and gopt
+        run: cargo build --release --manifest-path verifier/Cargo.toml
+      - name: Test
+        env:
+          PART: ${{ matrix.part }}
+        run: python3 tests/run.py "$PART"

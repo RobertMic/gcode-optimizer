@@ -30,7 +30,7 @@ def main():
             msg = f'unchanged: {why}'
         else:
             shutil.copyfile(final, path)
-            msg = f"reordered: {base['total_s'] / 60:.1f} -> {rep['total_s'] / 60:.1f} min, {base['counts']['filament_changes']} -> {rep['counts']['filament_changes']} filament changes"
+            msg = f"reordered: {base['report']['total_s'] / 60:.1f} -> {rep['total_s'] / 60:.1f} min, {base['report']['counts']['filament_changes']} -> {rep['counts']['filament_changes']} filament changes"
     except (Failed, OSError, ValueError, KeyError) as e:
         msg = f'unchanged: {e}'
     finally:

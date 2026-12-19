@@ -74,7 +74,7 @@ import purge
 import represet
 import swaps
 import tradeoff
-from make_print import BAMBU, BIN, Failed, build, gbench, reorder, slice_project, slicer_result, tip_for, violations
+from make_print import BAMBU, BIN, COLLISIONS, Failed, build, failed, gbench, reorder, slice_project, slicer_result, tip_for, violations
 from models import open_edges, read_plain_3mf, read_stl, volume
 from sweep import make_3mf
 
@@ -347,7 +347,7 @@ class Bench:
 
     def one(self, p):
         s = self.settings(p)
-        key = hashlib.sha256(json.dumps([3, self.prints[p.nozzle], self.ref_key, s, self.plate], sort_keys=True).encode()).hexdigest()[:32]
+        key = hashlib.sha256(json.dumps([4, self.prints[p.nozzle], self.ref_key, s, self.plate], sort_keys=True).encode()).hexdigest()[:32]
         cached = os.path.join(CACHE, key + '.json')
         if os.path.exists(cached):
             return self.result(p, s, **json.load(open(cached)))
@@ -364,11 +364,12 @@ class Bench:
         except Failed as e:
             return tradeoff.Result(p, ok=False, why=str(e), settings=s)
         bad = violations(rep, self.base[p.nozzle]) or violations(j['report'], self.base[p.nozzle])
+        hit = failed(j, COLLISIONS)
         eq = j['compare']['equivalence']
         if 'model' not in eq:
             raise Failed('Rebuild verifier with cargo build --release for model-only detail comparisons')
         eq = eq['model']
-        why = f'breaks limits: {bad}' if bad else None
+        why = f'breaks limits: {bad}' if bad else f'fails the checks: {hit}' if hit else None
         lost = None
         if eq['footprint_agreement'] < 0.95:
             lost = f"the model outlines differ (top-view overlap {eq['footprint_agreement']:.1%})"
@@ -870,6 +871,11 @@ def run(a, cfg, loaded=None):
         if bad:
             os.remove(dst)
             raise Failed(f'the finished file breaks limits: {bad}')
+        if any(c[:2] in COLLISIONS for c in r['failed']):
+            os.remove(dst)
+            raise Failed(f"the finished file fails the checks: {r['failed']}")
+        for check, where in r['failed'].items():
+            warn.append(f'the file fails the check {check} ({where}): look at this place in the preview before you print')
         shutil.copy(proj, os.path.join(out, name + '_project.3mf'))
         with zipfile.ZipFile(dst) as z:
             if f'Metadata/plate_{a.plate}.png' in z.namelist():

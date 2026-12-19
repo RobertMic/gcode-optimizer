@@ -71,6 +71,8 @@ pub struct Move {
     pub layer: u32,
     pub layer_height: f64,
     pub width: f64,
+    /// Bambu's `; OBJECT_ID:` (-1: none).
+    pub object: i32,
 }
 
 impl Move {
@@ -94,6 +96,8 @@ pub enum Event {
     Sync { line: u32 },
     ToolChange { line: u32, from: i32, to: i32, section: Section },
     Temp { line: u32, target: f64, wait: bool, bed: bool, section: Section, tool: i32 },
+    /// M106/M107. `fan`: 0 and 1 = part cooling, 2 = auxiliary, 3 = chamber. `speed` is 0 to 1.
+    Fan { line: u32, fan: u8, speed: f64, section: Section },
 }
 
 impl Event {
@@ -103,6 +107,7 @@ impl Event {
             Event::Dwell { section, .. } => *section,
             Event::ToolChange { section, .. } => *section,
             Event::Temp { section, .. } => *section,
+            Event::Fan { section, .. } => *section,
             Event::Sync { .. } => Section::Print,
         }
     }
@@ -152,6 +157,7 @@ struct St {
     layer: u32,
     layer_h: f64,
     width: f64,
+    object: i32,
     retracted: f64,
     judged: String,
     cond: Vec<bool>,
@@ -202,6 +208,8 @@ impl<'a> Interp<'a> {
             if let Ok(v) = r.parse::<f64>() {
                 self.st.width = v;
             }
+        } else if let Some(r) = take(c, &["OBJECT_ID:"]) {
+            self.st.object = r.parse().unwrap_or(-1);
         } else if c.starts_with("FLUSH_START") {
             if self.st.section != Section::Flush {
                 self.st.section_before_flush = self.st.section;
@@ -276,6 +284,7 @@ impl<'a> Interp<'a> {
             layer: s.layer,
             layer_height: s.layer_h,
             width: s.width,
+            object: s.object,
         }));
     }
 
@@ -424,6 +433,12 @@ impl<'a> Interp<'a> {
                     });
                 }
             }
+            Code::M(106, 0) | Code::M(107, 0) => {
+                let p = parse_params(rest);
+                let speed = if matches!(code, Code::M(107, _)) { 0.0 } else { p.get(b'S').unwrap_or(255.0) / 255.0 };
+                let fan = p.get(b'P').unwrap_or(0.0) as u8;
+                self.prog.events.push(Event::Fan { line, fan, speed: speed.clamp(0.0, 1.0), section: sec });
+            }
             Code::M(204, 0) => {
                 let p = parse_params(rest);
                 if let Some(s) = p.get(b'S') {
@@ -520,6 +535,7 @@ pub fn interpret(text: &str, lim: &Limits, opts: &InterpOptions) -> Program {
             layer: 0,
             layer_h: 0.2,
             width: 0.0,
+            object: -1,
             retracted: 0.0,
             judged: String::new(),
             cond: Vec::new(),

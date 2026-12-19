@@ -8,8 +8,8 @@ Steps
      Bambu Studio only uses the G-code inside a 3MF when the file holds no models; with models in it,
      it opens as an ordinary project and slices again.
   2. gopt re-schedules the multi-colour layers (fewest filament changes, no nozzle collisions).
-  3. gbench checks the result against the slicer's own G-code (machine limits, collisions, every bead
-     in the same place) and recomputes the M73 progress / time-left lines from its timeline.
+  3. gbench checks the result against the slicer's own G-code (the hard checks C1 to C10: collisions, machine
+     and filament limits, every bead in the same place) and recomputes the M73 progress / time-left lines from its timeline.
   4. The G-code goes back into the package (with its MD5) and the package's time estimate is updated.
 If gopt has nothing to gain, or any check fails, the slicer's own G-code is packaged instead
 (--strict: stop instead).
@@ -85,6 +85,19 @@ def violations(report, base=None):
     return {k: v for k, v in report['violation_counts'].items() if not k.endswith('clamped_by_firmware') and v > old.get(k, 0)}
 
 
+COLLISIONS = ('C1', 'C2', 'C3', 'C4', 'C5', 'C6')     # these need no reference: nothing can excuse them
+
+
+def failed(j, only=None):
+    """The hard checks of a gbench result that failed, as {'C1 nozzle touches plastic': 'first position'}."""
+    out = {}
+    for c in j['checks']['checks']:
+        if c['result'] == 'fail' and (only is None or c['check'] in only):
+            f = next((x for x in c['findings'] if x['result'] == 'fail'), None)
+            out[f"{c['check']} {c['name']}"] = f"{c['fails']} times" + (f", first in line {f['line']}, layer {f['layer']}" if f else '')
+    return out
+
+
 def tool_sequence(gcode):
     """Filaments in the order they are used (1-based), from the print's T commands."""
     seq, on = [], False
@@ -103,9 +116,10 @@ def tip_for(nozzle):
 
 
 def reorder(src, work, tip=None, gopt='--smart-hop', log=print):
-    """gopt, then every check. Returns (G-code to use, its report, the slicer's report, why not reordered or None)."""
+    """gopt, then every check. Returns (G-code to use, its report, gbench's result for the slicer's file, why not reordered or None)."""
     drawn = os.path.join(work, 'base.grid')     # the slicer's print, drawn once: the second gbench compares with it
-    base, _ = gbench(src, os.path.join(work, 'base.json'), '--save-grid', drawn)
+    # The slicer's file is its own reference: a thin or cold place that Bambu Studio made is 'baseline', a collision is not.
+    base, _ = gbench(src, os.path.join(work, 'base.json'), '--ref', src, '--ref-cache', drawn, *(('--tip', str(tip)) if tip else ()))
     if tip is None:
         nd = re.search(r'^; nozzle_diameter = ([\d.]+)', open(src, errors='replace').read(), re.M)
         tip = tip_for(float(nd.group(1)) if nd else 0.4)
@@ -113,15 +127,15 @@ def reorder(src, work, tip=None, gopt='--smart-hop', log=print):
     try:
         g = subprocess.run([os.path.join(BIN, 'gopt'), src, opt, '--tip', str(tip)] + gopt.split(), capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
-        return src, base['report'], base['report'], 'the reordering search took too long'
+        return src, base['report'], base, 'the reordering search took too long'
     log(g.stderr.strip())
     if g.returncode != 0:
         os.remove(drawn)                        # large, and not needed without a second gbench
-        return src, base['report'], base['report'], (g.stderr.strip().splitlines() or ['gopt stopped'])[-1]
+        return src, base['report'], base, (g.stderr.strip().splitlines() or ['gopt stopped'])[-1]
     j, text = gbench(opt, js, '--ref', src, '--ref-cache', drawn, '--limits', src, '--tip', str(tip), '--m73', final)
     os.remove(drawn)
     log(text.strip())
-    bad = violations(j['report'], base['report'])
+    bad = violations(j['report'], base['report']) or failed(j)
     if bad:
         why = f'reordered G-code failed the checks: {bad}'
     elif 'top colour 100.00%' not in text or any(float(x) > 0.05 for x in re.findall(r'misplaced ([0-9.]+)%', text)):
@@ -129,17 +143,18 @@ def reorder(src, work, tip=None, gopt='--smart-hop', log=print):
     elif j['report']['total_s'] >= base['report']['total_s']:
         why = 'reordering did not save time'
     else:
-        return final, j['report'], base['report'], None
-    return src, base['report'], base['report'], why
+        return final, j['report'], base, None
+    return src, base['report'], base, why
 
 
 def build(project, out, plate=1, gopt='--smart-hop', tip=None, strict=False, log=print):
-    """Returns {'seconds', 'seconds_with_heating', 'slicer_seconds', 'reordered', 'why_not', 'changes', 'report'}."""
+    """Returns {'seconds', 'seconds_with_heating', 'slicer_seconds', 'reordered', 'why_not', 'changes', 'report', 'failed', 'gcode'}."""
     work = tempfile.mkdtemp(prefix='make_print_')
     try:
         src = slice_project(project, work, plate, 'sliced.gcode.3mf')
         skel = os.path.join(work, 'sliced.gcode.3mf')
-        final, rep, base_rep, why = reorder(src, work, tip, gopt, log)
+        final, rep, base, why = reorder(src, work, tip, gopt, log)
+        hit = failed(base) if why else {}       # a reordered file passed every check; the slicer's own can still fail
         if why and strict:
             raise Failed(f'not packaged: {why}')
         data = open(final, 'rb').read()
@@ -167,8 +182,8 @@ def build(project, out, plate=1, gopt='--smart-hop', tip=None, strict=False, log
                         d = json.dumps(fs, separators=(',', ':')).encode()
                 zo.writestr(it, d)
         return {'seconds': secs, 'seconds_with_heating': heated,
-                'slicer_seconds': int(round(base_rep['total_s'])), 'reordered': not why, 'why_not': why,
-                'changes': max(0, len(seq) - 1), 'report': rep, 'gcode': data}
+                'slicer_seconds': int(round(base['report']['total_s'])), 'reordered': not why, 'why_not': why,
+                'changes': max(0, len(seq) - 1), 'report': rep, 'failed': hit, 'gcode': data}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -187,6 +202,8 @@ def main():
         sys.exit(str(e))
     open(re.sub(r'(\.gcode)?\.3mf$', '', a.out) + '.gcode', 'wb').write(r['gcode'])
     s = r['seconds']
+    for check, where in r['failed'].items():
+        print(f'WARNING: the file fails the check {check} ({where})', file=sys.stderr)
     print(f"wrote {a.out} (estimated {s // 3600}h{s % 3600 // 60:02d}m" + ('' if r['reordered'] else f"; slicer order kept: {r['why_not']}") + ')')
 
 

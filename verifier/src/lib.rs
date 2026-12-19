@@ -9,6 +9,7 @@
 //!   plastic, re-heating (how soon each spot gets its next layer), and cell-by-cell
 //!   equivalence between two files (same part, same colours on top).
 
+pub mod checks;
 pub mod config;
 pub mod machine;
 pub mod parse;
@@ -17,6 +18,7 @@ pub mod png;
 pub mod raster;
 pub mod report;
 
+pub use checks::{check, Checks, Outcome, RefFacts};
 pub use config::{EmbeddedConfig, Limits};
 pub use machine::{interpret, Event, InterpOptions, Move, MoveKind, Program, Section};
 pub use planner::{plan, Model, Thermal, Timing};

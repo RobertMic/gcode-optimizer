@@ -92,6 +92,30 @@ Rebuild the Rust tools with `cargo build --release` in `verifier/` after updatin
 `gbench` puts the separate model comparison under `compare.equivalence.model`. Its bounds use
 G-code coordinates. The print report applies the nozzle offset. Verification still uses all paths.
 
+### The hard checks of `gbench`
+
+`gbench` simulates the print and puts the result of ten checks under `checks` in its JSON. No option turns a check off.
+`docs/SIMULATOR_SPEC.md` gives the limits.
+
+| Check | Fails when |
+|---|---|
+| C1, C2, C3, C4 | The nozzle, the toolhead, the rods or the lid touches plastic |
+| C5, C6 | The nozzle goes out of the print volume, or puts plastic in the front left corner |
+| C7 | The nozzle is too cold when it pushes plastic |
+| C8 | Flow, temperature, speed or layer height is out of the Bambu profile |
+| C9 | A bead touches neither the plate nor plastic |
+| C10 | Plastic is not where the reference has it. Without `--ref` the result is `not_checked` |
+
+`checks.result` and the `result` of each check are `ok`, `not_checked`, `baseline` or `fail`. `baseline` means that the reference
+breaks the same limit by the same quantity. C1 to C6 never get `baseline`. `checks.compared` is `same_slice`, `shape` (a different
+slice of the same model) or `none`. Each check has `fails`, `baselines`, `worst` and the first 20 `findings`: `kind`, `line`, `layer`,
+`time_s`, `position`, `model_position`, `object`, `value`, `limit`, `unit`, and for a collision `plastic_line`, the line that put
+down the plastic.
+
+Give a file directly from Bambu Studio as its own reference: `gbench plate.gcode --ref plate.gcode`. Then a thin or cold place that
+Bambu Studio made is `baseline`, and a collision is still `fail`. `autoprint.py` does not package a file that fails C1 to C6. It
+puts each other failed check in `warnings`.
+
 ## “No route to host” on macOS
 
 Check **System Settings > Privacy & Security > Local Network** for the app running the command
@@ -139,7 +163,7 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |
 | `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
 | `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |
-| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks. `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 fine, 1 a limit is broken, 2 wrong use |
+| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks (next section). `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 no check failed, 1 a check failed, 2 the file could not be examined |
 | `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--dry]` | Reorders. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
 | `python3 tests/run.py --quick` | The cheap tests. Nothing is sliced |
 | `python3 tests/run.py [NAME]` | All tests, or only matching samples. On GitHub only; exit 2 elsewhere, unless the user allows `--yes-the-meat-bag-said-its-ok` |

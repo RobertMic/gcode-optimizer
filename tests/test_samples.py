@@ -11,7 +11,9 @@ import config
 import filaments
 import printer
 import represet
-from make_print import gbench, violations
+import faults
+from make_print import failed, gbench, slice_project, violations
+from sweep import make_3mf
 
 SAMPLES = sorted(p for e in ('3mf', 'stl') for p in glob.glob(os.path.join(helpers.ROOT, 'tests', 'samples', '*.' + e)) if os.environ.get('SAMPLE', '') in os.path.basename(p))
 RACK = loaded(slot('A1', colour='#C12E1F'), slot('A2', colour='#000000'), slot('A3', 'ABS', '#789D4A', 'Bambu ABS', 'GFB00'), slot('A4', colour='#FFFFFF', name='PolyLite PLA', fid='GFL00'))
@@ -52,7 +54,9 @@ class Pipeline(unittest.TestCase):
         else:       # Bambu's own estimate is left alone; ours should be close (its heating differs by up to a minute)
             self.assertAlmostEqual(shown, r['with_heating_seconds'], delta=60 + 0.02 * shown)
         p = self.out('check.gcode'); open(p, 'wb').write(g)
-        rep = gbench(p, self.out('check.json'), '--raster', '--tip', str(ap.tip_for(r['hotend'])))[0]['report']
+        j = gbench(p, self.out('check.json'), '--ref', p, '--raster', '--tip', str(ap.tip_for(r['hotend'])))[0]
+        rep = j['report']
+        self.assertEqual(failed(j), {}, 'no hard check fails')
         self.assertEqual(violations(rep), {})
         self.assertEqual(rep['raster']['collision_moves'], 0)
         self.assertAlmostEqual(rep['total_s'], r['estimated_seconds'], delta=2)
@@ -125,6 +129,47 @@ class Pipeline(unittest.TestCase):
 class Odd(Pipeline):
     """Unusual input. Small models, so these are quick."""
     test_samples = None
+
+    def slice(self, name, project, over=None):
+        """A file directly from Bambu Studio, and gbench's result with the file as its own reference."""
+        d = self.out(name); os.makedirs(d)
+        p = os.path.join(d, 'in.3mf'); make_3mf(project, p, {'enable_prime_tower': '0', **(over or {})})
+        g = slice_project(p, d)
+        return g, gbench(g, os.path.join(d, 'g.json'), '--ref', g, '--ref-cache', g + '.grid')[0]
+
+    def test_faults_in_a_real_slice(self):
+        g, j = self.slice('s_faults', self.two_colours())
+        self.assertEqual(failed(j), {})
+        good = open(g, errors='replace').read(); bad = self.out('bad.gcode')
+        for name, (check, kind, fault) in faults.FAULTS.items():
+            with self.subTest(name):
+                open(bad, 'w').write(faults.broken(good, fault))
+                j = gbench(bad, self.out('bad.json'), '--ref', g, '--ref-cache', g + '.grid')[0]
+                self.assertIn(check, {c.split()[0] for c in failed(j)})
+
+    def test_no_false_alarm(self):
+        """D2: files directly from Bambu Studio do not fail. A tall part, and two objects one after the other."""
+        tall, two = self.out('tall.3mf'), self.out('two.3mf')
+        ap.fresh_project([('tower', '#FFFFFF', *helpers.box(0, 0, 0, 12, 12, 120))], 0.4, tall, 'tower', [])
+        ap.fresh_project([('block', '#FFFFFF', *helpers.box(0, 0, 0, 20, 20, 8))], 0.4, self.out('one.3mf'), 'block', [])
+        def again(m):
+            item = re.search(r'<item [^>]*/>', m).group(0)
+            t = re.search(r'transform="([^"]+)"', item).group(1).split(); t[9] = str(float(t[9]) + 90)
+            copy = re.sub(r'transform="[^"]+"', 'transform="' + ' '.join(t) + '"', item)
+            return m.replace(item, item + re.sub(r' p:UUID="[^"]*"', '', copy))
+        def listed(m):
+            one = re.search(r'<model_instance>.*?</model_instance>', m, re.S).group(0)
+            return m.replace(one, one + one.replace('key="instance_id" value="0"', 'key="instance_id" value="1"'))
+        with zipfile.ZipFile(self.out('one.3mf')) as zi, zipfile.ZipFile(two, 'w') as zo:
+            for n in zi.namelist():
+                d = zi.read(n)
+                edit = {'3D/3dmodel.model': again, 'Metadata/model_settings.config': listed}.get(n)
+                zo.writestr(n, edit(d.decode()).encode() if edit else d)
+        self.assertEqual(failed(self.slice('s_tall', tall)[1]), {})
+        g, j = self.slice('s_two', two, {'print_sequence': 'by object'})
+        self.assertEqual(failed(j), {})
+        z = [float(x) for x in re.findall(r'^; Z_HEIGHT: ([0-9.]+)', open(g, errors='replace').read(), re.M)]
+        self.assertTrue(any(b < a for a, b in zip(z, z[1:])), 'the second object starts again at the plate')
 
     def test_strength_on_two_overhanging_ends(self):
         p = helpers.write_3mf(self.out('ends.3mf'), [

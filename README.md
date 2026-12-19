@@ -29,7 +29,8 @@ Not inside Bambu Studio, which has no plugins for this. The tools here run besid
 1. `printer.py` asks the printer what is loaded. `filaments.py` matches the model's colours to it.
 2. `autoprint.py` writes copies of the project with different settings and has Bambu Studio's command line
    slice each one. Bambu's slicer makes all the G-code.
-3. `gbench` times every result, checks it against Bambu's limits, and measures how much detail survives.
+3. `gbench` simulates every result: it times it, looks for collisions and values out of Bambu's limits, and measures
+   how much detail survives.
    `tradeoff.py` scores speed, quality and strength, and picks what to try next.
 4. `swaps.py` looks at everything else in the inventory. If another hot end, filament or plate would be clearly
    better, the report asks whether to swap. The file for what is loaded is made either way.
@@ -172,7 +173,8 @@ What did *not* pay off:
 verifier/              Rust library + binaries (no dependencies beyond serde)
   gbench FILE [--ref REF] [--limits F] [--raster] [--png out.png] [--json out.json] [--m73 out.gcode]
          time to print (Bambu-calibrated planner), lower bound and efficiency, time by section/role,
-         flow histogram, machine/profile limit checks, deposition raster (nozzle collisions,
+         flow histogram, hard checks C1 to C10 (collisions, machine and profile limits, plastic in position;
+         docs/SIMULATOR_SPEC.md), deposition raster (nozzle collisions,
          re-heat times), bead-by-bead comparison with a reference, M73 progress rewrite
   gopt IN OUT [--tol MM] [--tip MM] [--smart-hop] [--dry]
          dependency-graph colour scheduler described above

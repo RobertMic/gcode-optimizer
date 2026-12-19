@@ -45,6 +45,11 @@ impl EmbeddedConfig {
         }
     }
 
+    /// Both files come from the same slice: each setting is the same.
+    pub fn same_as(&self, o: &EmbeddedConfig) -> bool {
+        !self.map.is_empty() && self.map == o.map
+    }
+
     pub fn get(&self, k: &str) -> Option<&str> {
         self.map.get(k).map(|s| s.as_str())
     }
@@ -99,8 +104,71 @@ pub struct Limits {
     pub head_radius: f64,
     pub min_layer_height: f64,
     pub max_layer_height: f64,
+    /// Where the toolhead can go and what is above it.
+    #[serde(default)]
+    pub space: Space,
     /// Display colours per filament, "#RRGGBB".
     pub colors: Vec<String>,
+}
+
+/// The printer's free space (mm). The defaults are Bambu Studio's values for the X1 Carbon.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Space {
+    /// Print volume: largest X, Y and Z. The smallest are 0.
+    pub size: [f64; 3],
+    /// Area where no plastic may be: x0, y0, x1, y1 (the filament cutter and the wiper).
+    pub excluded: [f64; 4],
+    /// The X rods: their height above the nozzle tip, and their distance from the nozzle in Y.
+    pub rod_height: f64,
+    pub rod_distance: f64,
+    /// Height of the lid above the nozzle tip.
+    pub lid_height: f64,
+    /// Gap that the slicer leaves on purpose between a support and the model.
+    pub support_gap: f64,
+}
+
+impl Default for Space {
+    fn default() -> Self {
+        Space {
+            size: [256.0, 256.0, 250.0],
+            excluded: [0.0, 0.0, 18.0, 28.0],
+            rod_height: 34.0,
+            rod_distance: 33.0,
+            lid_height: 90.0,
+            support_gap: 0.2,
+        }
+    }
+}
+
+impl Space {
+    fn from_config(c: &EmbeddedConfig) -> Space {
+        let d = Space::default();
+        let f = |k: &str, d: f64| c.num(k).unwrap_or(d);
+        // "0x0,18x0,18x28,0x28": the box around the points
+        let points = |k: &str| -> Option<[f64; 4]> {
+            let p: Vec<(f64, f64)> = c
+                .strs(k)
+                .iter()
+                .filter_map(|s| s.split_once('x').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?))))
+                .collect();
+            if p.len() < 3 {
+                return None;
+            }
+            let lo = |g: fn(&(f64, f64)) -> f64| p.iter().map(g).fold(f64::MAX, f64::min);
+            let hi = |g: fn(&(f64, f64)) -> f64| p.iter().map(g).fold(f64::MIN, f64::max);
+            Some([lo(|p| p.0), lo(|p| p.1), hi(|p| p.0), hi(|p| p.1)])
+        };
+        let area = points("printable_area").unwrap_or([0.0, 0.0, d.size[0], d.size[1]]);
+        Space {
+            size: [area[2], area[3], f("printable_height", d.size[2])],
+            excluded: points("bed_exclude_area").unwrap_or(d.excluded),
+            rod_height: f("extruder_clearance_height_to_rod", d.rod_height),
+            rod_distance: f("extruder_clearance_dist_to_rod", d.rod_distance),
+            lid_height: f("extruder_clearance_height_to_lid", d.lid_height),
+            support_gap: f("support_top_z_distance", d.support_gap).max(f("support_bottom_z_distance", d.support_gap)),
+        }
+    }
 }
 
 impl Limits {
@@ -125,6 +193,7 @@ impl Limits {
             head_radius: 68.0,
             min_layer_height: 0.04,
             max_layer_height: 0.14,
+            space: Space::default(),
             colors: vec!["#F7F7F5".into(), "#171717".into(), "#D8292F".into(), "#777C80".into()],
         }
     }
@@ -171,6 +240,7 @@ impl Limits {
         l.head_radius = f("extruder_clearance_max_radius", l.head_radius);
         l.min_layer_height = f("min_layer_height", l.min_layer_height);
         l.max_layer_height = f("max_layer_height", l.max_layer_height);
+        l.space = Space::from_config(c);
         let cols = c.strs("filament_colour");
         if !cols.is_empty() {
             l.colors = cols;

@@ -99,6 +99,8 @@ pub struct Report {
     pub counts: Counts,
     pub violation_counts: BTreeMap<String, u64>,
     pub violations: Vec<Violation>,
+    /// The worst violation of each kind (`violations` has only the first 200).
+    pub worst_violations: BTreeMap<String, Violation>,
     pub layer_times_s: Vec<f64>,
     pub layer_travel_s: Vec<f64>,
     pub raster: Option<RasterStats>,
@@ -136,12 +138,18 @@ pub fn analyze(text: &str, lim: &Limits, o: &AnalyzeOptions) -> Analysis {
     let mut c = Counts { layers: prog.layer_count, ..Default::default() };
     let mut vcount: BTreeMap<String, u64> = BTreeMap::new();
     let mut viol = Vec::new();
+    let worst: std::cell::RefCell<BTreeMap<String, Violation>> = Default::default();
     let mut layer_t = vec![0.0; prog.layer_count as usize + 1];
     let mut layer_tr = vec![0.0; prog.layer_count as usize + 1];
     let push_v = |kind: &str, line: u32, value: f64, limit: f64, v: &mut Vec<Violation>, vc: &mut BTreeMap<String, u64>| {
         *vc.entry(kind.to_string()).or_default() += 1;
+        let one = Violation { kind: kind.to_string(), line, value, limit };
+        let mut w = worst.borrow_mut();
+        if w.get(kind).is_none_or(|b| (value - limit).abs() > (b.value - b.limit).abs()) {
+            w.insert(kind.to_string(), one.clone());
+        }
         if v.len() < 200 {
-            v.push(Violation { kind: kind.to_string(), line, value, limit });
+            v.push(one);
         }
     };
     let mut lh_seen: Vec<(u32, f64)> = Vec::new();
@@ -315,6 +323,7 @@ pub fn analyze(text: &str, lim: &Limits, o: &AnalyzeOptions) -> Analysis {
         counts: c,
         violation_counts: vcount,
         violations: viol,
+        worst_violations: worst.into_inner(),
         layer_times_s: layer_t,
         layer_travel_s: layer_tr,
         raster: rstats,

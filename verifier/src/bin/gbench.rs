@@ -2,6 +2,9 @@
 //!
 //! gbench CANDIDATE.gcode [--ref REF.gcode] [options]
 //!
+//! The hard checks C1 to C10 always run (docs/SIMULATOR_SPEC.md); C10 needs --ref.
+//! Exit code: 0 no check failed, 1 a check failed, 2 the file could not be examined.
+//!
 //!   --ref FILE        reference print: limits come from it, and the candidate is compared to it
 //!   --limits FILE     limits from this G-code config block or Limits .json (default: --ref, else candidate)
 //!   --model M         slicer (default) | jd[=SCV] | naive
@@ -183,7 +186,7 @@ fn main() -> ExitCode {
             if !e.is_empty() {
                 eprintln!("error: {e}");
             }
-            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(15).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(18).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
             return ExitCode::from(2);
         }
     };
@@ -215,19 +218,28 @@ fn main() -> ExitCode {
         grid: Option<Grid>,
         bbox: Option<BBox>,
         report: Option<Report>,
+        facts: RefFacts,
     }
     let saved = a.ref_cache.as_ref().and_then(|p| Grid::load(p)).filter(|(g, _)| g.cell == a.cell);
     let reference = match (&a.reference, saved) {
-        (Some(p), Some((g, total_s))) => Some(Ref { path: p.clone(), total_s, bbox: Some(g.bbox), grid: Some(g), report: None }),
-        (Some(p), None) => match read(p) {
+        (Some(p), saved) => match read(p) {
             Ok(t) => {
+                if saved.is_some() {
+                    ref_opts.raster = None;
+                }
                 let r = analyze(&t, &lim, &ref_opts);
+                let facts = RefFacts::new(&t, &r.program, &r.timing, &r.report, &lim);
                 if let (Some(c), Some(g)) = (&a.ref_cache, &r.grid) {
                     if let Err(e) = g.save(r.report.total_s, c) {
                         eprintln!("warning: {}: {e}", c.display());
                     }
                 }
-                Some(Ref { path: p.clone(), total_s: r.report.total_s, grid: r.grid, bbox: r.bbox, report: Some(r.report) })
+                let drawn = saved.is_some();
+                let (bbox, grid) = match saved {
+                    Some((g, _)) => (Some(g.bbox), Some(g)),
+                    None => (r.bbox, r.grid),
+                };
+                Some(Ref { path: p.clone(), total_s: r.report.total_s, grid, bbox, report: (!drawn).then_some(r.report), facts })
             }
             Err(e) => {
                 eprintln!("error: {e}");
@@ -247,6 +259,7 @@ fn main() -> ExitCode {
         }
     };
     let cand = analyze(&text, &lim, &opts);
+    let checks = check(&text, &cand.program, &cand.timing, &cand.report, &lim, a.tip, reference.as_ref().map(|r| &r.facts));
     if let (Some(p), Some(g)) = (&a.save_grid, &cand.grid) {
         if let Err(e) = g.save(cand.report.total_s, p) {
             eprintln!("error: {}: {e}", p.display());
@@ -260,17 +273,18 @@ fn main() -> ExitCode {
         }
     }
 
-    let mut out = serde_json::json!({ "file": a.file.display().to_string(), "limits_from": lim_src.display().to_string(), "report": cand.report });
+    let mut out = serde_json::json!({ "file": a.file.display().to_string(), "limits_from": lim_src.display().to_string(), "report": cand.report, "checks": checks });
     if a.brief {
         let r = &cand.report;
         println!(
-            "{}\t{}\tbound {}\teff {:.0}%\tchanges {}\tviolations {}",
+            "{}\t{}\tbound {}\teff {:.0}%\tchanges {}\tviolations {}\tchecks {}",
             a.file.display(),
             hms(r.total_s),
             hms(r.floor.total_s),
             r.efficiency * 100.0,
             r.counts.filament_changes,
-            r.violation_counts.values().sum::<u64>()
+            r.violation_counts.values().sum::<u64>(),
+            if checks.result == Outcome::Fail { checks.failed().iter().map(|c| c.check).collect::<Vec<_>>().join(" ") } else { "ok".into() }
         );
     } else {
         if let Some((p, r)) = reference.as_ref().and_then(|r| Some((&r.path, r.report.as_ref()?))) {
@@ -278,6 +292,7 @@ fn main() -> ExitCode {
             println!();
         }
         print_report(&format!("{}", a.file.display()), &cand.report);
+        print_checks(&checks);
     }
     if let Some(r) = &reference {
         let dt = cand.report.total_s - r.total_s;
@@ -315,18 +330,33 @@ fn main() -> ExitCode {
             eprintln!("json: {e}");
         }
     }
-    let bad = cand.report.violation_counts.iter().filter(|(k, _)| !k.ends_with("clamped_by_firmware")).map(|(_, v)| v).sum::<u64>();
-    if bad > 0 {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
+    if checks.result == Outcome::Fail { ExitCode::from(1) } else { ExitCode::SUCCESS }
+}
+
+fn print_checks(c: &Checks) {
+    let shown: Vec<_> = c.checks.iter().filter(|c| matches!(c.result, Outcome::Fail | Outcome::Baseline)).collect();
+    if shown.is_empty() {
+        println!("checks: OK{}", if c.compared == "none" { " (C10 needs a reference)" } else { "" });
+    }
+    for r in shown {
+        let word = if r.result == Outcome::Fail { "FAIL" } else { "baseline" };
+        println!("check {} {word}: {}, {} times", r.check, r.name, r.fails + r.baselines);
+        if let Some(f) = &r.worst {
+            let p = f.position;
+            let from = f.plastic_line.map_or(String::new(), |l| format!(", plastic of line {l}"));
+            println!(
+                "    worst: {} {:.3} {} (limit {:.3}) at line {}, layer {}, ({:.1}, {:.1}, {:.2}){from}",
+                f.kind, f.value, f.unit, f.limit, f.line, f.layer, p[0], p[1], p[2]
+            );
+        }
     }
 }
 
 fn event_line(e: &Event) -> u32 {
     match e {
         Event::Move(m) => m.line,
-        Event::Dwell { line, .. } | Event::Sync { line } | Event::ToolChange { line, .. } | Event::Temp { line, .. } => *line,
+        Event::Dwell { line, .. } | Event::Sync { line } | Event::ToolChange { line, .. } | Event::Temp { line, .. }
+        | Event::Fan { line, .. } => *line,
     }
 }
 

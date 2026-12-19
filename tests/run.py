@@ -48,7 +48,7 @@ def main():
             print(f'no sample matches "{arg}"'); return 1
         jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
     if arg in ('', '--quick'):
-        jobs += [(t, *py(t)) for t in ('test_dev', 'test_tradeoff', 'test_config', 'test_printer', 'test_filaments', 'test_swaps', 'test_models', 'test_preparation', 'test_look', 'test_docs')]
+        jobs += [(t, *py(t)) for t in ('test_dev', 'test_tradeoff', 'test_config', 'test_printer', 'test_filaments', 'test_swaps', 'test_models', 'test_preparation', 'test_look', 'test_docs', 'test_faults')]
         path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
         if shutil.which('cargo', path=path):
             jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))

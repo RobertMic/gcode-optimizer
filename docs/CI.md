@@ -114,8 +114,9 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 | dd5c21a | one per sample | 303 s | 287 s | |
 | b0fe573 | one per sample | 272 s | 249 s | 14 min |
 | c770588 | one per sample and level | 152 s | 124 s | 21 min |
+| 1f2f887 | one per sample and level | 177 s | 143 s | 21 min |
 
-- The split by level is one run. Its 13 test jobs all started 11 s after the run was made, so no job waited for a machine.
+- In both runs with the split by level, the 13 test jobs started 11 to 12 s after the run was made, so no job waited for a machine.
 - The free plan gives 20 Linux jobs at the same time, and one run uses up to 13. Two branches at once can wait.
 - The split by level uses about 50% more machine time. One cause: each job installs the slicer (18 to 30 s).
 - To see the waiting time of a run: `gh run view RUN_ID --json jobs,createdAt` and compare `startedAt` with `createdAt`.
@@ -135,5 +136,5 @@ Done on 2026-12-19: one job for each sample and level, caches for Bambu Studio a
 
 - Share the slices that the three levels of a sample have in common (see "To do next" in `docs/FINDINGS.md`). The levels
   now run on different machines, so a shared slice must first go from one job to the others. The gain is not measured.
-- A sample job needs 48 to 124 s. The unusual input and swapping jobs need 84 to 93 s, so more jobs for the
+- A sample job needs 48 to 143 s. The unusual input and swapping jobs need 70 to 93 s, so more jobs for the
   samples alone cannot save much more.

@@ -188,3 +188,14 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   The full run on one machine is not yet confirmed.
 - Linux is possible (Bambu Studio has Ubuntu builds of 02.08.02.61) but not tried. The app path is fixed in the code,
   and the tests skip when it is absent.
+
+## Linux CI (2026-12-18, branch `linux-ci`)
+
+- `tests-linux.yml` passed on the first run (ubuntu-24.04, Bambu Studio 02.08.02.61, `xvfb-run`).
+  `BAMBU_STUDIO` and `BAMBU_RESOURCES` set the app location (`scripts/bambu.py`).
+- One run each: test step 559 s on Linux, 636 s on macos-26. One run is not enough to compare speed.
+- 6 of 9 sample results were identical. Boarding pass quality and speed: 1 quality point, 1 s. Cup quality:
+  Linux chose 0.12 mm layers (1h46m, quality 85), Mac 0.16 mm (1h20m, quality 82). Cause not known. Run each
+  system twice to separate a platform difference from a search that is not deterministic.
+- Once on the Mac, a `stock_0.6` slice stopped with no CPU use for 30 minutes and the tests waited. The slice
+  calls appear to have no time limit. After `kill`, the tests passed.

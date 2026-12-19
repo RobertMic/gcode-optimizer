@@ -176,7 +176,7 @@ verifier/              Rust library + binaries (no dependencies beyond serde)
          flow histogram, hard checks C1 to C10 (collisions, machine and profile limits, plastic in position;
          docs/SIMULATOR_SPEC.md), deposition raster (nozzle collisions,
          re-heat times), bead-by-bead comparison with a reference, M73 progress rewrite
-  gopt IN OUT [--tol MM] [--tip MM] [--smart-hop] [--dry]
+  gopt IN OUT [--tol MM] [--tip MM] [--smart-hop] [--keep-order] [--dry]
          dependency-graph colour scheduler described above
 scripts/
   autoprint.py   model (.3mf/.stl) → best checked settings → ready-to-print file + report

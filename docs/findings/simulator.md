@@ -29,6 +29,9 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - **Change block from a lower layer.** `gopt` can use a filament change block again at a different position. The block has its
   own `G1 Z`. From a lower layer, that Z was inside plastic that was already printed (0.8 mm deep in the test). `gopt` now
   lifts the nozzle above all plastic.
+- **A bead in the air after a lift that was left out.** Bambu Studio can write a travel in two parts. `--smart-hop` left out the
+  lift of the first part. When the second part had a lift, `gopt` also left out the move down, so the nozzle printed 0.4 mm too
+  high. When the second part had no height of its own, the nozzle went across plastic without a lift. Both are corrected.
 - `tests/test_reorder.py` prints two near parts with different filaments. The old `gopt` fails it at gaps of 1.0 to 2.5 mm.
 - The time gain on 39 local slices did not change (one slice: 1 s less).
 

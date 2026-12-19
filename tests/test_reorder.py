@@ -1,5 +1,5 @@
 """`gopt` makes fewer filament changes, and the nozzle keeps away from plastic that is already higher. No slicer is necessary."""
-import os, subprocess, tempfile, unittest
+import os, re, subprocess, tempfile, unittest
 
 import faults
 import helpers
@@ -38,6 +38,44 @@ class Clearance(unittest.TestCase):
                 self.assertLess(changes(now), changes(was))
                 code, rep = examine(now, was, '--tip', '0.5')
                 self.assertEqual((code, results(rep)), (0, set()), kinds(rep, 'C1'))
+
+    def test_lifts_that_are_not_necessary(self):
+        """The nozzle goes out of a square, then across it, as Bambu Studio writes it: only the first part needs no lift."""
+        for second in ('', ' Z{up}'):
+            with self.subTest(second or 'the second part has no height'):
+                was = self.hops(second)
+                now = reorder(was, '--keep-order', '--smart-hop')
+                self.assertEqual(changes(now), changes(was))
+                self.assertEqual(now.count('no hop needed'), 10)
+                code, rep = examine(now, was, '--tip', '0.5')
+                self.assertEqual((code, results(rep)), (0, set()), kinds(rep, 'C9'))
+                # where the nozzle goes across the square, and where it prints, it has the same height as before
+                self.assertEqual(self.heights(now), self.heights(was))
+
+    def test_keep_order_alone_changes_nothing(self):
+        self.assertIsNone(reorder(faults.base(), '--keep-order'))
+
+    @staticmethod
+    def hops(second):
+        p = faults.Print()
+        for i in range(1, 11):
+            z = i * faults.HEIGHT; up = f'{z + 0.4:.3f}'
+            p.layer(z)
+            p.square(1, 100, 100, 12, z)
+            # to the left of the square, across it, then one bead to its right
+            p.add('G1 X99 Y106 F30000', f'G1 X98 Y107 Z{up} F30000', f'G1 X120 Y107{second.format(up=up)} F30000', f'G1 Z{z:.3f}', 'G1 E.8 F1800',
+                  '; FEATURE: Outer wall', 'G1 F6000', f'G1 X120 Y112 E{5 * faults.BEAD:.5f}', 'G1 E-.8 F1800')
+        return p.text()
+
+    @staticmethod
+    def heights(text):
+        z, out = 0, []
+        for l in text.split('; MACHINE_START_GCODE_END')[1].split('; MACHINE_END_GCODE_START')[0].splitlines():
+            m = re.match(r'G1 .*?Z([0-9.]+)', l)
+            z = float(m[1]) if m else z
+            if l.startswith('G1 X120 '):
+                out.append(round(z, 3))
+        return out
 
 
 if __name__ == '__main__':

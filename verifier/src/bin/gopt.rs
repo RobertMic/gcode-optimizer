@@ -186,6 +186,7 @@ gopt IN.gcode OUT.gcode [options]      reorder a Bambu Studio print so that it n
   --max-rise MM  never print more than MM above the lowest unfinished layer (default 2.0), so the toolhead above the
                  nozzle (4.2 mm on an X1C) always clears what is already printed
   --smart-hop    skip the z-hop on travels whose path crosses nothing at or above the nozzle
+  --keep-order   keep the slicer's order and its filament changes; use it with --smart-hop, from the first layer on
   --dry          only report the schedule, write nothing
 
 Slice with the prime tower off. Exit codes: 0 written, 1 no usable schedule, 2 input not supported, 3 nothing to gain.
@@ -228,11 +229,11 @@ impl Near {
     }
 }
 
-struct Args { input: String, output: String, first: Option<usize>, tol: f64, tip: f64, dry: bool, smart_hop: bool, max_rise: f64 }
+struct Args { input: String, output: String, first: Option<usize>, tol: f64, tip: f64, dry: bool, smart_hop: bool, keep_order: bool, max_rise: f64 }
 
 fn args() -> Args {
     let v: Vec<String> = std::env::args().skip(1).collect();
-    let mut a = Args { input: String::new(), output: String::new(), first: None, tol: 0.0, tip: 0.4, dry: false, smart_hop: false, max_rise: 2.0 };
+    let mut a = Args { input: String::new(), output: String::new(), first: None, tol: 0.0, tip: 0.4, dry: false, smart_hop: false, keep_order: false, max_rise: 2.0 };
     let mut pos = vec![];
     let mut i = 0;
     while i < v.len() {
@@ -243,6 +244,7 @@ fn args() -> Args {
             "--max-rise" => { i += 1; a.max_rise = v[i].parse().unwrap(); }
             "--dry" => a.dry = true,
             "--smart-hop" => a.smart_hop = true,
+            "--keep-order" => a.keep_order = true,
             "-h" | "--help" => { println!("{HELP}"); std::process::exit(0); }
             s => pos.push(s.to_string()),
         }
@@ -272,7 +274,8 @@ fn main() {
     if cfg_list("filament_map").windows(2).any(|w| w[0] != w[1]) { reject("more than one extruder in use"); }
     // (the end G-code unloads the last filament too: only changes inside the print count)
     let print_end = lines.iter().position(|l| l.starts_with("; close powerlost recovery") || l.starts_with("; MACHINE_END_GCODE_START")).unwrap_or(lines.len());
-    if !lines[..print_end].iter().any(|l| l.starts_with("; filament end gcode")) { eprintln!("nothing to gain: no filament changes"); std::process::exit(3); }
+    if a.keep_order && !a.smart_hop { eprintln!("nothing to gain: --keep-order alone changes nothing"); std::process::exit(3); }
+    if !a.keep_order && !lines[..print_end].iter().any(|l| l.starts_with("; filament end gcode")) { eprintln!("nothing to gain: no filament changes"); std::process::exit(3); }
     let layer_starts: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.starts_with("; CHANGE_LAYER")).map(|(i, _)| i).collect();
     let nl = layer_starts.len();
     let post = lines.iter().position(|l| l.starts_with("; close powerlost recovery"))
@@ -280,6 +283,7 @@ fn main() {
     let layer_of = |i: usize| layer_starts.iter().rposition(|&s| s <= i).map(|p| p + 1).unwrap_or(0);
     if nl == 0 { reject("no layer markers (not Bambu Studio G-code?)"); }
     let first = a.first.unwrap_or_else(|| {
+        if a.keep_order { return 1; }
         let blk = lines.iter().position(|l| l.starts_with("; filament end gcode")).expect("no filament change in file");
         layer_of(blk)
     });
@@ -297,7 +301,7 @@ fn main() {
     let mut tool = 0usize;
     for l in &lines[..ws] { st.step(l, None); if let Some(t) = tool_line(l) { tool = t; } }
     let tool0 = tool;
-    let base_h = st.z;
+    let base_h = if first == 1 { 0.0 } else { st.z };   // before the first layer there is only the plate
 
     // ---- cut the window into elements
     let mut el: Vec<Elem> = vec![];
@@ -497,13 +501,13 @@ fn main() {
         false
     }
     let tool_of = |c: usize| el[chunks[c]].tool;
-    let mut done0 = vec![false; nch];
-    let first_pass = closure(tool0, &mut done0);
+    let mut done0 = vec![a.keep_order; nch];
+    let first_pass = if a.keep_order { vec![] } else { closure(tool0, &mut done0) };
     let mut seq = vec![];
-    let mut found = false;
+    let mut found = a.keep_order;
     let mut nodes = 0;
     let budget = (400_000_000 / nch.max(1)).clamp(500, 200_000);
-    for depth in 0..=24 {
+    for depth in 0..if a.keep_order { 0 } else { 25 } {
         seq.clear();
         if dfs(&done0, tool0, depth, &mut seq, &tools, &can_change, &tool_of, &closure, &mut nodes, budget) { found = true; break; }
         if nodes > budget { break; }
@@ -533,13 +537,20 @@ fn main() {
         }
         eprintln!("exact search too large; using {look}-change lookahead");
     }
-    if seq.len() >= orig_changes && a.first.is_none() && !a.smart_hop { eprintln!("nothing to gain: {} filament changes either way", orig_changes); std::process::exit(3); }
+    if !a.keep_order && seq.len() >= orig_changes && a.first.is_none() && !a.smart_hop { eprintln!("nothing to gain: {} filament changes either way", orig_changes); std::process::exit(3); }
     if seq.len() > orig_changes || (!found && seq.len() >= orig_changes) { eprintln!("nothing to gain: no schedule with fewer than {orig_changes} filament changes"); std::process::exit(3); }
     eprintln!("schedule: start T{tool0}, then {} changes: {}  (searched {nodes} nodes)", seq.len(),
               seq.iter().map(|t| format!("T{t}")).collect::<Vec<_>>().join(" -> "));
     let mut order: Vec<(usize, Vec<usize>)> = vec![(tool0, first_pass)];
     let mut done = done0.clone();
     for &t in &seq { let v = closure(t, &mut done); order.push((t, v)); }
+    if a.keep_order {
+        for c in 0..nch {
+            let t = tool_of(c);
+            if order.last().is_none_or(|o| o.0 != t) { order.push((t, vec![])); }
+            order.last_mut().unwrap().1.push(c);
+        }
+    }
     for (t, v) in &order {
         let mut per = std::collections::BTreeMap::new();
         for &c in v { *per.entry(el[chunks[c]].layer).or_insert(0usize) += 1; }
@@ -678,25 +689,32 @@ fn main() {
             clock += el[b].est;
             active = y.tool; emitted[b] = true; last = Some(b); last_ok = true;
         }
-        // cooling: what lies directly underneath must have had min_lt seconds before this covers it
+        // cooling: what lies directly underneath must have had min_lt seconds before this covers it.
+        // The slicer's own order has the slicer's own cooling.
         let cy = cid[e];
         let wait = sup[cy].iter().map(|&a| t_start[a as usize] + min_lt - (clock + 0.3)).fold(0.0, f64::max);
-        let wait = if wait > 0.05 { waits += 1; wait_total += wait; wait } else { 0.0 };
+        let wait = if wait > 0.05 && !a.keep_order { waits += 1; wait_total += wait; wait } else { 0.0 };
         // the chunk itself
         if wait == 0.0 && last == y.prev && last_ok && conn_safe(y.conn, &em, &hm) {
-            let mut drop_to: Option<f64> = None;
+            let mut drop_to: Option<(f64, f64)> = None;      // after a lift that is left out: the height now, and with the lift
             for &l in &lines[y.conn.0..y.conn.1] {
                 let (k, p) = parse(l);
                 if a.smart_hop && k == K::Travel && p.z.map_or(false, |z| z > em.z + 0.05) && (em.z - y.z).abs() < 1e-6 {
                     let to = (p.x.unwrap_or(em.x), p.y.unwrap_or(em.y));
                     if hm.along_mid((em.x, em.y), to, 0.5, 0.6) < em.z - 0.05 {
-                        drop_to = Some(em.z);
+                        drop_to = Some((em.z, p.z.unwrap()));
                         let s = format!("G1 X{} Y{} F{} ; gopt: no hop needed", to.0, to.1, p.f.unwrap_or(em.f)); put!(&s);
                         hops_saved += 1;
                         continue;
                     }
                 }
-                if let (Some(z0), K::ZMove) = (drop_to, k) { if p.z.map_or(false, |z| (z - z0).abs() < 1e-6) { drop_to = None; continue; } }
+                if let (Some((z0, _)), K::ZMove) = (drop_to, k) { if p.z.map_or(false, |z| (z - z0).abs() < 1e-6) { drop_to = None; continue; } }
+                // a later part of the travel needs the lift after all: then the nozzle must also come down again
+                if let (Some((_, up)), K::Travel, None) = (drop_to, k, p.z) {
+                    let to = (p.x.unwrap_or(em.x), p.y.unwrap_or(em.y));
+                    if hm.along_mid((em.x, em.y), to, 0.5, 0.6) >= em.z - 0.05 { drop_to = None; let s = format!("G1 Z{up:.3} F1200"); put!(&s); }
+                }
+                if p.z.is_some() { drop_to = None; }
                 put!(l);
             }
             kept += 1;
@@ -759,6 +777,7 @@ fn main() {
         for l in &v { out.push_str(l); out.push('\n'); }
     }
     out.pop();
+    if a.keep_order && hops_saved == 0 { eprintln!("nothing to gain: each lift is necessary"); std::process::exit(3); }
     std::fs::write(&a.output, out).expect("write output");
     eprintln!("wrote {}: {kept} slicer connectors kept, {synth} written by gopt, {hops_saved} z-hops dropped, {waits} cooling waits ({wait_total:.0} s), {resync} speed/acceleration settings restored", a.output);
 }

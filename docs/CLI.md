@@ -180,7 +180,7 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
 | `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |
 | `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks (next section). `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 no check failed, 1 a check failed, 2 the file could not be examined |
-| `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--dry]` | Reorders. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
+| `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--keep-order] [--dry]` | Reorders. `--keep-order` keeps the slicer's order and filament changes: with `--smart-hop`, only unnecessary lifts go. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
 | `python3 tests/run.py --quick` | The cheap tests. Nothing is sliced |
 | `python3 tests/run.py [NAME]` | All tests, or only matching samples. On GitHub only; exit 2 elsewhere, unless the user allows `--yes-the-meat-bag-said-its-ok` |
 | `./dev new NAME`, `./dev setup [NAME]` | For a change to this tool: makes a worktree and branch from the latest `main` and builds the Rust tools; `setup` only builds |

@@ -12,14 +12,8 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
 
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
-- Test plate names and temperature mappings against the installed Bambu slicer. The config parser
-  already validates plate names against its own list and requires the loaded plate to be in inventory.
-  Sample slices use test fixtures. A small X1C slice with distinct plate temperatures could verify
-  that the slicer uses the requested plate and selects its temperature.
-- `detail_kept` now localizes changed outlines and boundaries. It can still miss lost strokes. Compare
-  contiguous strokes as `look.py` does before treating the score as a legibility test.
-- Extend the scan to individual plates and object-level support overrides. A straight vertical path is
-  only a first estimate. Test bridge spans and removal access separately. Physical fit remains unverified.
+- Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
+  from the shape only. Physical fit also remains unverified.
 - CI ideas are in [CI.md](CI.md).
 - Optional: the three levels of a sample slice the same stock, reference and filament-share files again (5 of 24
   slicer runs per level). Sharing them would save slicer time, which is now the largest part.

@@ -5,7 +5,12 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 
 ## How it works
 
-- `.github/workflows/tests.yml` runs the full suite on one Linux machine (`ubuntu-24.04`) in about 6 minutes.
+- `.github/workflows/tests.yml` runs the full suite on Linux machines (`ubuntu-24.04`). The times are below.
+- `detect` lists the samples and starts the jobs: `quick` (nothing is sliced), one `sample` job for each sample and
+  each level (quality, speed, strength), and `extra` (unusual input, swapping parts, small letters). `compare` then
+  checks the three levels of each sample against each other. `gate` needs all of them.
+- A branch that changes only documentation runs `quick` and `gate`. `docs/CLI.md` counts as code, because a slicing test reads it.
+- Each sample job leaves its `look.py` pictures in the run for 7 days: `gh run download RUN_ID -n look-sign.3mf-speed`.
 - It starts by itself when a branch is pushed. A newer push stops the older run of the same branch.
 - It does not run for `main`. `main` only takes commits that already passed on their branch.
 - It tests what is pushed, not what is only in your folder.
@@ -98,8 +103,8 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
   the cup was the same on both. So the search can change between runs; it is not a difference between the systems.
 - Four Mac jobs side by side did not work well: two waited more than 10 minutes for a machine. The free plan gives
   5 Mac jobs and 20 Linux jobs at the same time.
-- Once on the user's Mac, a `stock_0.6` slice stopped with no CPU use for 30 minutes and the tests waited. The slice calls
-  appear to have no time limit. The workflow stops after 30 minutes.
+- Once on the user's Mac, a `stock_0.6` slice stopped with no CPU use for 30 minutes and the tests waited. Since
+  2026-12-19 each slice stops after 10 minutes with a clear error (`SLICE_TIMEOUT` in `scripts/make_print.py`).
 
 ## What we know about GitHub's rules
 

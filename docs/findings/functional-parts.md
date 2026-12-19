@@ -34,3 +34,12 @@ Back to [FINDINGS.md](../FINDINGS.md).
   The whole view and five crops still showed the title, passenger, route, date, flight, times, class,
   gate and seat. `look.py` measured 0.19% missing coloured detail. macOS Vision decoded matching QR
   payloads in both renders. The 26% worst-area score measures edge changes, including wider strokes.
+
+## Plates, bridges and removal (2026-12-19)
+
+- The scan reads only the chosen plate, with the objects where Bambu Studio puts them. The same test body on
+  plates 1, 2 and 3 of one project gave the same region in bed coordinates.
+- A support setting of the object wins over the setting of the project. The scan reports it (`object_settings`) and
+  warns if it turns off a support that the shape needs.
+- `bridge_mm` and `removal` are estimates from 0.5 mm probes. They do not know the filament, the cooling or the
+  strength of the support. No print has tested them, so they only inform and do not change the choice.

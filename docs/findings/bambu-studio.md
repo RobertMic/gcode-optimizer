@@ -23,3 +23,7 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - A binary STL without an early byte above 127 is read as text and fails. Preset names may contain "/".
 - Its own slices sometimes break the layer height limit (bridges, tower), so candidates are judged against the slicer's own baseline.
 - `gbench` against Bambu's estimate on 40 slices: without heating waits: mean -2.4%, worst -6.8%; with them: mean +1.8%, worst +5.1%. Bambu's figure includes heating.
+- Each plate of a project gets the temperature of its own plate type, and the G-code names that type. Proved by a slice in CI (2026-12-19).
+- A project puts its plates on a grid: `ceil(sqrt(n))` columns, 1.2 bed widths apart, with the next rows toward -Y. An object is on the plate
+  that lists it. A support setting of the object wins over the project's: `enable_support=0` on one object gave no support there. Both proved in CI
+  with a project of three plates (2026-12-19).

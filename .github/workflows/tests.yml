@@ -125,6 +125,7 @@ jobs:
       fail-fast: false
       matrix:
         sample: ${{ fromJson(needs.detect.outputs.samples) }}
+        level: [quality, speed, strength]     # as LEVELS in tests/test_samples.py; `compare` fails if one is missing
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -146,17 +147,45 @@ jobs:
           if [ ! -x verifier/target/release/gbench ] || [ ! -x verifier/target/release/gopt ]; then
             cargo build --release --manifest-path verifier/Cargo.toml
           fi
-      - name: Sample ${{ matrix.sample }}
+      - name: Sample ${{ matrix.sample }}, ${{ matrix.level }}
         env:
+          RESULTS_DIR: ${{ runner.temp }}/results
           LOOK_ARTIFACT_DIR: ${{ runner.temp }}/look
-        run: xvfb-run -a python3 tests/run.py --suite "sample:${{ matrix.sample }}"
+        run: xvfb-run -a python3 tests/run.py --suite "sample:${{ matrix.sample }}:${{ matrix.level }}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: look-${{ matrix.sample }}
+          name: look-${{ matrix.sample }}-${{ matrix.level }}
           path: ${{ runner.temp }}/look
           if-no-files-found: ignore
           retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ matrix.sample }}-${{ matrix.level }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: error
+          retention-days: 1
+
+  # faster with --speed than with --want quality, and so on: needs all levels of a sample
+  compare:
+    needs: [detect, sample]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: result-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+      - name: Compare the levels
+        env:
+          SAMPLE: ${{ inputs.only != 'all' && inputs.only || '' }}
+          RESULTS_DIR: ${{ runner.temp }}/results
+        run: python3 tests/run.py --suite compared
 
   extra:
     needs: detect
@@ -204,7 +233,7 @@ jobs:
   # always(): a skipped job would count as passed.
   gate:
     name: ${{ (inputs.only || 'all') == 'all' && 'gate' || 'partial run, no gate' }}
-    needs: [detect, quick, sample, extra]
+    needs: [detect, quick, sample, compare, extra]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -214,6 +243,7 @@ jobs:
           DETECT_RESULT: ${{ needs.detect.result }}
           QUICK_RESULT: ${{ needs.quick.result }}
           SAMPLE_RESULT: ${{ needs.sample.result }}
+          COMPARE_RESULT: ${{ needs.compare.result }}
           EXTRA_RESULT: ${{ needs.extra.result }}
           RUN_QUICK: ${{ needs.detect.outputs.run_quick }}
           RUN_HEAVY: ${{ needs.detect.outputs.run_heavy }}
@@ -227,7 +257,7 @@ jobs:
             exit 1
           fi
           if [ "$RUN_QUICK" = true ]; then test "$QUICK_RESULT" = success; fi
-          if [ "$RUN_HEAVY" = true ]; then test "$SAMPLE_RESULT" = success; fi
+          if [ "$RUN_HEAVY" = true ]; then test "$SAMPLE_RESULT" = success; test "$COMPARE_RESULT" = success; fi
           if [ "$RUN_EXTRA" = true ]; then test "$EXTRA_RESULT" = success; fi
           if [ "$DOCS_ONLY" = true ]; then
             echo "docs-only change: quick suite passed; heavy slicing suites skipped"

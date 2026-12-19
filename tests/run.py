@@ -3,7 +3,8 @@
 usage: python3 tests/run.py --quick          the cheap tests: nothing is sliced, two at a time, at low priority
        python3 tests/run.py                  everything; on GitHub only (docs/CI.md)
        python3 tests/run.py NAME             only the sample prints whose name contains NAME; on GitHub only
-       python3 tests/run.py --suite SUITE    only one GitHub suite: odd, algorithms, swapping, look, or sample:NAME
+       python3 tests/run.py --suite SUITE    only one GitHub suite: odd, algorithms, swapping, look, sample:NAME, sample:NAME:LEVEL
+                                             (quality, speed or strength), or compared (the levels, from RESULTS_DIR)
 
 Outside GitHub the last three are refused. --yes-the-meat-bag-said-its-ok runs them here anyway. They use all processor
 cores for minutes. An assistant may add it only if the user said so in the same conversation.
@@ -45,7 +46,7 @@ def main():
         suite = args[0].split('=', 1)[1]
     elif len(args) > 1 or (args and args[0].startswith('-') and args[0] != '--quick'):
         print(__doc__); return 2
-    if suite is not None and suite not in ('odd', 'algorithms', 'swapping', 'look') and not (suite.startswith('sample:') and len(suite) > len('sample:')):
+    if suite is not None and suite not in ('odd', 'algorithms', 'swapping', 'look', 'compared') and not (suite.startswith('sample:') and len(suite) > len('sample:')):
         print(f'unknown suite "{suite}"\n{__doc__}'); return 2
     arg = '' if suite is not None else (args[0] if args else '')
     github = bool(os.environ.get('GITHUB_ACTIONS'))
@@ -61,15 +62,21 @@ def main():
             jobs.append(('algorithms on a project', *py('test_compare.Sliced')))
         elif suite == 'swapping':
             jobs.append(('swapping parts', *py('test_samples.Swapping')))
+        elif suite == 'compared':
+            if not os.environ.get('RESULTS_DIR'):
+                print('compared needs RESULTS_DIR'); return 2
+            jobs.append(('levels compared', *py('test_samples.Compared')))
         elif suite == 'look':
             jobs.append(('small letters', *py('test_look.SmallLetters')))
         else:
-            target = suite[len('sample:'):]
+            target, _, level = suite[len('sample:'):].partition(':')
+            if level and level not in test_samples.LEVELS:
+                print(f'no level "{level}"'); return 2
             all_names = [os.path.basename(p) for p in test_samples.SAMPLES]
             names = [target] if target in all_names else [n for n in all_names if target in n]
             if not names:
                 print(f'no sample matches "{target}"'); return 1
-            jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
+            jobs += [(f'sample {n} {level}'.strip(), *py('test_samples.Pipeline', SAMPLE=n, **({'LEVEL': level} if level else {}))) for n in names]
     else:
         if arg != '--quick':      # the longest first, so that the short ones fill the gaps
             names = [os.path.basename(p) for p in test_samples.SAMPLES if arg in os.path.basename(p)]

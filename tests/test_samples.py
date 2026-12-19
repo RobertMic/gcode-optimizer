@@ -2,6 +2,8 @@
 Drop a .3mf or .stl in that folder and it is tested too. Nothing here contacts the printer.
 
 SAMPLE=name   only samples whose name contains this
+LEVEL=name    only this slider position. On GitHub each one is a job: it leaves its scores in RESULTS_DIR, and the class
+              Compared checks them against each other afterwards
 """
 import concurrent.futures, contextlib, glob, hashlib, io, json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest, zipfile
 import helpers
@@ -19,6 +21,15 @@ from sweep import make_3mf
 SAMPLES = sorted(p for e in ('3mf', 'stl') for p in glob.glob(os.path.join(helpers.ROOT, 'tests', 'samples', '*.' + e)) if os.environ.get('SAMPLE', '') in os.path.basename(p))
 RACK = loaded(slot('A1', colour='#C12E1F'), slot('A2', colour='#000000'), slot('A3', 'ABS', '#789D4A', 'Bambu ABS', 'GFB00'), slot('A4', colour='#FFFFFF', name='PolyLite PLA', fid='GFL00'))
 LEVELS = {'quality': ['--want', 'quality'], 'speed': ['--speed', '100', '--quality', '0', '--strength', '0'], 'strength': ['--want', 'strength']}
+SCORES = ('estimated_seconds', 'quality_score', 'strength_score')
+
+
+def compare_levels(test, got):
+    """The sliders do what they say: got = {level: report}."""
+    test.assertEqual(set(got), set(LEVELS))
+    test.assertLessEqual(got['speed']['estimated_seconds'], got['quality']['estimated_seconds'])
+    test.assertGreaterEqual(got['quality']['quality_score'], got['speed']['quality_score'])
+    test.assertGreaterEqual(got['strength']['strength_score'], got['speed']['strength_score'])
 
 
 def run(model, *args, rack=RACK, out=None, tries=9, conf=None, **cfg):
@@ -114,10 +125,12 @@ class Pipeline(unittest.TestCase):
 
     def test_samples(self):
         self.assertTrue(SAMPLES, 'tests/samples is empty')
-        look_dir = os.environ.get('LOOK_ARTIFACT_DIR')
+        look_dir, results = os.environ.get('LOOK_ARTIFACT_DIR'), os.environ.get('RESULTS_DIR')
+        levels = {k: v for k, v in LEVELS.items() if os.environ.get('LEVEL', k) == k}
+        self.assertTrue(levels, 'no such LEVEL')
         for path in SAMPLES:
             n = os.path.splitext(os.path.basename(path))[0]; got = {}
-            for level, args in LEVELS.items():
+            for level, args in levels.items():
                 with self.subTest(sample=n, level=level):
                     r = got[level] = run(path, *args, out=self.out(f'{n}_{level}'))
                     png = os.path.join(look_dir, f'{n}_{level}', 'whole.png') if look_dir else None
@@ -128,12 +141,28 @@ class Pipeline(unittest.TestCase):
                         left = path if ap.open_project(path) else r['project_file']
                         p = subprocess.run([sys.executable, os.path.join(helpers.ROOT, 'scripts', 'look.py'), left, r['print_file'], '--out', os.path.join(look_dir, f'{n}_compare')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                         self.assertEqual(p.returncode, 0, p.stdout)
+                    if results:     # last, so that only a level that passed leaves a result
+                        os.makedirs(results, exist_ok=True)
+                        with open(os.path.join(results, f'{n}_{level}.json'), 'w') as f:
+                            json.dump({k: r[k] for k in SCORES}, f)
                     print(f"  {n:24.24s} {level:9s} {r['estimated']:>7s}  (stock {r['stock']:>7s})  {r['hotend']:g} mm, {r['layer_height']} layers, quality {r['quality_score']}, strength {r['strength_score']}", file=sys.stderr)
             if len(got) == 3:
                 with self.subTest(sample=n, level='compared'):
-                    self.assertLessEqual(got['speed']['estimated_seconds'], got['quality']['estimated_seconds'])
-                    self.assertGreaterEqual(got['quality']['quality_score'], got['speed']['quality_score'])
-                    self.assertGreaterEqual(got['strength']['strength_score'], got['speed']['strength_score'])
+                    compare_levels(self, got)
+
+
+@unittest.skipUnless(os.environ.get('RESULTS_DIR'), 'needs the results of the sample jobs')
+class Compared(unittest.TestCase):
+    """The comparison of the levels, when each one ran on its own machine. Nothing is sliced here."""
+    def test_levels(self):
+        self.assertTrue(SAMPLES, 'tests/samples is empty')
+        for path in SAMPLES:
+            n = os.path.splitext(os.path.basename(path))[0]; got = {}
+            with self.subTest(sample=n):
+                for level in LEVELS:        # a missing file is an error
+                    with open(os.path.join(os.environ['RESULTS_DIR'], f'{n}_{level}.json')) as f:
+                        got[level] = json.load(f)
+                compare_levels(self, got)
 
 
 @helpers.ci_only

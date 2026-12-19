@@ -47,6 +47,19 @@ class Docs(unittest.TestCase):
                 before = re.findall(r'(.*)\n@unittest\.skipUnless\(helpers\.BAMBU,', f.read())
             self.assertEqual(set(before) - {'@helpers.ci_only'}, set(), path)
 
+    def test_each_slicing_class_has_a_job(self):
+        """The full run is split into jobs: a class that no job runs would be left out without an error."""
+        runner, workflow = read('tests', 'run.py'), read('.github', 'workflows', 'tests.yml')
+        suites = dict(re.findall(r"suite == '(\w+)':\n(?:.*\n){0,2}?\s+jobs\.append\(\('[^']*', \*py\('([\w.]+)'", runner))
+        suites = {c: s for s, c in suites.items()}
+        jobs = re.search(r'suite: \[(.*)\]', workflow).group(1).split(', ')
+        for path in glob.glob(os.path.join(helpers.ROOT, 'tests', 'test_*.py')):
+            with open(path, encoding='utf-8') as f:
+                for c in re.findall(r'@helpers\.ci_only\n(?:@.*\n)*class (\w+)', f.read()):
+                    name = os.path.basename(path)[:-3] + '.' + c
+                    if name != 'test_samples.Pipeline':         # one job per sample and level
+                        self.assertIn(suites.get(name), jobs, f'{name} has no job in tests.yml')
+
     def test_nothing_private(self):
         """No mail address, home network address or printer serial number: the folder may be published."""
         private = re.compile(r'[\w.+-]+@[\w-]+\.[a-z]{2,}\b|\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|\b00M[0-9A-Z]{12}\b')

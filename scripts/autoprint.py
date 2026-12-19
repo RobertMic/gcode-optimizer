@@ -368,7 +368,7 @@ class Bench:
 
     def prepare(self, nozzle):
         """The hot end's stock settings: their limits are the ones everything else is held to."""
-        key = cache_key('stock', 1, self.prints[nozzle], self.plate, tip_for(nozzle))
+        key = cache_key('stock', 2, self.prints[nozzle], self.plate, tip_for(nozzle))
         cg = os.path.join(CACHE, f'stock_{key}.gcode')
         cj = os.path.join(CACHE, f'stock_{key}.json')
         if cache_hit(cg, cj):
@@ -393,7 +393,7 @@ class Bench:
         # Compare like with like. A brim only on the candidate looks like a changed footprint.
         over = {**over, **self.aids, 'enable_prime_tower': '0'}
         self.ref_key = fingerprint(project) + json.dumps(over, sort_keys=True)
-        key = cache_key('ref', 1, self.ref_key, self.plate)
+        key = cache_key('ref', 2, self.ref_key, self.plate)
         cg = os.path.join(CACHE, f'ref_{key}.gcode')
         cgrid = cg + '.grid'
         if cache_hit(cg, cgrid):

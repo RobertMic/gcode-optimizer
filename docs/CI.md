@@ -7,8 +7,8 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 
 - `.github/workflows/tests.yml` runs the full suite on Linux machines (`ubuntu-24.04`). The times are below.
 - `detect` lists the samples and starts the jobs: `quick` (nothing is sliced), one `sample` job for each sample and
-  each level (quality, speed, strength), and `extra` (unusual input, swapping parts, small letters). `compare` then
-  checks the three levels of each sample against each other. `gate` needs all of them.
+  each level (quality, speed, strength), and `extra` (unusual input, algorithms on a project,
+  swapping parts, small letters). `compare` then checks the three levels of each sample against each other. `gate` needs all of them.
 - A branch that changes only documentation runs `quick` and `gate`. `docs/CLI.md` counts as code, because a slicing test reads it.
 - Each sample job leaves its `look.py` pictures in the run for 7 days: `gh run download RUN_ID -n look-sign.3mf-speed`.
 - It starts by itself when a branch is pushed. A newer push stops the older run of the same branch.
@@ -52,7 +52,9 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
 ## Tests that refuse to run on the Mac
 
 - `@helpers.ci_only` marks each test class that slices: `Pipeline`, `Odd` and `Swapping` in `tests/test_samples.py`,
-  and `SmallLetters` in `tests/test_look.py`. Mark each new class that slices. `tests/test_docs.py` checks this.
+  `SmallLetters` in `tests/test_look.py` and `Sliced` in `tests/test_compare.py`. Mark each new class that slices.
+- Each marked class also needs a job: a `--suite` in `tests/run.py` and its name in `suite:` of the workflow. Without a job the
+  full run leaves the class out. `tests/test_docs.py` checks both.
 - Outside GitHub a marked class stops with an error that names the commands above. `python3 tests/run.py` and
   `python3 tests/run.py NAME` stop with the same text.
 - `python3 tests/run.py --quick` skips the marked classes. On the Mac it runs two tests at a time on the efficiency
@@ -117,7 +119,7 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 | 1f2f887 | one per sample and level | 177 s | 143 s | 21 min |
 
 - In both runs with the split by level, the 13 test jobs started 11 to 12 s after the run was made, so no job waited for a machine.
-- The free plan gives 20 Linux jobs at the same time, and one run uses up to 13. Two branches at once can wait.
+- The free plan gives 20 Linux jobs at the same time, and one run uses up to 14 (since `Sliced` has its own job). Two branches at once can wait.
 - The split by level uses about 50% more machine time. One cause: each job installs the slicer (18 to 30 s).
 - To see the waiting time of a run: `gh run view RUN_ID --json jobs,createdAt` and compare `startedAt` with `createdAt`.
 

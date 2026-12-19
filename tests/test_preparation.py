@@ -261,7 +261,7 @@ class TimeoutAndCache(unittest.TestCase):
                 proj = os.path.join(d, 'p.3mf')
                 with zipfile.ZipFile(proj, 'w') as z:
                     z.writestr('Metadata/project_settings.config', '{}')
-                b1 = ap.Bench(os.path.join(d, 'w1'), tradeoff.Shape(), 'High Temp Plate', 1)
+                b1 = ap.Bench(os.path.join(d, 'w1'), 'High Temp Plate', 1)
                 b1.add(0.4, proj)
                 def fake_slice(p, outdir, plate=1, export=None, timeout=make_print.SLICE_TIMEOUT):
                     g = os.path.join(outdir, f'plate_{plate}.gcode')
@@ -270,7 +270,7 @@ class TimeoutAndCache(unittest.TestCase):
                 with mock.patch.object(ap, 'slice_project', side_effect=fake_slice), \
                      mock.patch.object(ap, 'gbench', return_value=({'report': {'total_s': 42.0, 'violation_counts': {}}}, '')):
                     b1.prepare(0.4)
-                b2 = ap.Bench(os.path.join(d, 'w2'), tradeoff.Shape(), 'High Temp Plate', 1)
+                b2 = ap.Bench(os.path.join(d, 'w2'), 'High Temp Plate', 1)
                 b2.add(0.4, proj)
                 with mock.patch.object(ap, 'slice_project', side_effect=AssertionError('slice_project must not be called on cache hit')), \
                      mock.patch.object(ap, 'gbench', side_effect=AssertionError('gbench must not be called on cache hit')):
@@ -289,7 +289,7 @@ class TimeoutAndCache(unittest.TestCase):
                 proj = os.path.join(d, 'p.3mf')
                 with zipfile.ZipFile(proj, 'w') as z:
                     z.writestr('Metadata/project_settings.config', '{}')
-                b1 = ap.Bench(os.path.join(d, 'w1'), tradeoff.Shape(), 'High Temp Plate', 1)
+                b1 = ap.Bench(os.path.join(d, 'w1'), 'High Temp Plate', 1)
                 def fake_slice(p, outdir, plate=1, export=None, timeout=make_print.SLICE_TIMEOUT):
                     g = os.path.join(outdir, f'plate_{plate}.gcode')
                     Path(g).write_text('; fake ref gcode\n')
@@ -300,7 +300,7 @@ class TimeoutAndCache(unittest.TestCase):
                 with mock.patch.object(ap, 'slice_project', side_effect=fake_slice), \
                      mock.patch.object(ap, 'gbench', side_effect=fake_gbench):
                     b1.reference(0.4, proj, {})
-                b2 = ap.Bench(os.path.join(d, 'w2'), tradeoff.Shape(), 'High Temp Plate', 1)
+                b2 = ap.Bench(os.path.join(d, 'w2'), 'High Temp Plate', 1)
                 with mock.patch.object(ap, 'slice_project', side_effect=AssertionError('slice_project must not be called on cache hit')), \
                      mock.patch.object(ap, 'gbench', side_effect=AssertionError('gbench must not be called on cache hit')):
                     b2.reference(0.4, proj, {})

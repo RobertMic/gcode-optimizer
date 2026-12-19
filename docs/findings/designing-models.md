@@ -49,6 +49,12 @@ Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pi
   = 3.49, thus 33.5 to 34 mm. A blurred photo gave 3.61 to 3.67. Use the sharpest photo, and measure along the line through
   both holes. The new distance (33.8) is not printed yet.
 - A gauge pin gives the scale for such a ratio. Together they replace a calliper.
+- The 12 mm gauge pin went in fully, so the holes are at least 12 mm deep. The user had guessed 10.
+- The piece with the two pins sat 2.8 mm above the surface that the part must rest on. A tape had given the height of the holes.
+  A photo of the printed piece in its place gave the error: the known width of the piece (64.6 mm = 657 px) is the scale.
+  Compare heights at the same distance from the camera. The new height (32.4 in place of 29.5) is not printed yet.
+- That piece was too short to reach the surface, so the user could only estimate the height. A fit piece must touch each surface
+  that sets a dimension. Then the user can feel if it rests or not.
 
 ## Other ways (read on the web, 2026-12-19; not tried)
 

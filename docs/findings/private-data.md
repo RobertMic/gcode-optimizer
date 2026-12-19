@@ -10,5 +10,7 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - On 0.4 mm the smallest grey "N"s (0.27 mm dots) print close to "M" at 85% too. Only looking at a crop shows it.
 - The printer's address is in the macOS keychain (account `printer-address`), no longer in `runs/`. `[printer] address` in config.toml is refused.
   Tests stand in for `security`; they never touch the real keychain.
+- The key for encrypted remote jobs is in the keychain (account `job-key`) and in the GitHub secret `JOB_KEY`. If it does not exist or leaks, ask the
+  user to make it again: the steps are in `.agents/skills/run-remote-job/SKILL.md`.
 - Before each push: the repository is public. Commit nothing from `projects/`, and name no private model in the docs. The user is fine with their
   e-mail address on commits.

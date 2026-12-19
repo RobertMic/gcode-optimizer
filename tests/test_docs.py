@@ -54,7 +54,7 @@ class Docs(unittest.TestCase):
 
     def test_the_encryption_in_the_skill_opens_on_github(self):
         options = re.findall(r'openssl enc (?:-d )?(-aes\S+ -pbkdf2 -iter \d+) (?:-salt )?-pass env:JOB_KEY', read('.agents', 'skills', 'run-remote-job', 'SKILL.md') + read('.github', 'sealed-job.sh'))
-        self.assertEqual(len(options), 3)
+        self.assertEqual(len(options), 4)
         self.assertEqual(len(set(options)), 1)
 
     def test_each_slicing_class_has_a_job(self):

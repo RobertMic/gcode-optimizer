@@ -15,7 +15,6 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.
 - CI ideas are in [CI.md](CI.md).
-- Encrypted remote jobs need a key that only the user can make ([Remote jobs](findings/remote-jobs.md)). Only if a model cannot be anonymized.
 - Optional: the three levels of a sample slice the same stock, reference and filament-share files again (5 of 24
   slicer runs per level). On GitHub each level is its own job, so this would save time only after a change: see CI.md.
 

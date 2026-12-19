@@ -29,6 +29,8 @@ repository; B does not change that. Sources: [limits](https://docs.github.com/en
 - `./dev job`, run 50546964149: a clean copy of `boarding_pass.3mf` on two machines, 53 s and 93 s. The second failed on purpose; both
   results came back. The print time was within 4 s of the original, with the same quality.
 - Run 50546968767: an encrypted folder with a test key. The public log had none of its contents. OpenSSL on the Mac and on GitHub work together.
+- Run 50554289928: a job with the real key, encrypted by the user with the key from the keychain, opened with the GitHub secret. Exit 0, 10 s.
+  If the key does not exist or leaks, the skill has the steps.
 - `anonymize.py` on 12 local models: none refused, and all that our reader can read kept their shape. Nothing of them was sent.
 - Two slices of one model differ a little: see [Bambu Studio](bambu-studio.md).
 
@@ -43,5 +45,4 @@ repository; B does not change that. Sources: [limits](https://docs.github.com/en
 
 ## Not done
 
-- The real key: in the keychain, as a GitHub secret, and a job that uses it.
 - Models of the user on GitHub. Only public samples were sent until now.

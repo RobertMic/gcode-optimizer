@@ -87,56 +87,117 @@ Also keep private words out of the command, the code, the log and the names of r
 
 ## Encrypted files
 
-Use this only for what cannot be anonymized. It is not set up: the secret `JOB_KEY` does not exist yet. Only the user makes the key, one time.
-An agent never makes it, reads it, shows it or asks for it. Thus the user runs steps 1, 2 and 4 in their own terminal.
-Step 1 and a job with the real secret are not tried yet. Steps 2 to 4 are tried on GitHub with a test key: the public log showed nothing.
+Use this only for what cannot be anonymized. One key does it all. It is in two places: the user's keychain (service `gcode-optimizer`, account
+`job-key`) and the GitHub secret `JOB_KEY`. The user made it on 2026-12-19, and a job with it worked (run 50554289928).
 
-1. Make a key in the keychain of the Mac, and give it to GitHub as the secret `JOB_KEY`:
+**An agent never makes, reads, shows or asks for the value of the key.** Give the user each command that has the key in it, to run in their own
+terminal in the project folder. These are the steps to make, replace and test the key, to encrypt and to decrypt. The agent may check that the
+key exists, prepare the folder, and send the encrypted file.
+
+### Check that the key exists
+
+Both commands show no key. The first prints "yes" if the keychain has it, the second must list `JOB_KEY`:
+
+```bash
+security find-generic-password -s gcode-optimizer -a job-key >/dev/null 2>&1 && echo yes || echo no
+```
+
+```bash
+gh secret list
+```
+
+- Both have it: continue with "Send private files".
+- The keychain does not have it: tell the user, and give them all steps of "Make the key". If GitHub has a secret, step 2 replaces it.
+- Only GitHub does not have it: give the user steps 2 and 3.
+
+### Make the key
+
+The user does this one time:
+
+1. Make a random key and save it in the keychain. It is not shown:
 
    ```bash
    printf 'add-generic-password -s gcode-optimizer -a job-key -w %s\n' "$(openssl rand -hex 32)" | security -i
    ```
 
+2. Copy it to GitHub. macOS can ask for access to the keychain:
+
    ```bash
    security find-generic-password -s gcode-optimizer -a job-key -w | gh secret set JOB_KEY
    ```
 
-2. Put the files and a script `run.sh` in a folder. `run.sh` starts in the project folder and uses `$IN` and `$OUT` as above. Then encrypt the folder:
+3. Test that both are the same. The agent first puts a public sample and a `run.sh` in `runs/keytest`:
 
    ```bash
-   export JOB_KEY="$(security find-generic-password -s gcode-optimizer -a job-key -w)"
+   mkdir -p runs/keytest && cp tests/samples/sign.3mf runs/keytest/m.3mf && echo 'python3 scripts/compare.py "$IN/m.3mf"' > runs/keytest/run.sh
+   ```
+
+   Then the user runs this. `out-0: exit 0` is good. With another exit code, do step 2 again:
+
+   ```bash
+   COPYFILE_DISABLE=1 tar cz --no-xattrs -C runs/keytest . | JOB_KEY="$(security find-generic-password -s gcode-optimizer -a job-key -w)" openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:JOB_KEY -out runs/keytest.enc && ./dev job --send runs/keytest.enc -- .github/sealed-job.sh
+   ```
+
+### If the key leaks
+
+It leaked if any other person or program could see it: in a chat, a log, a commit, a screenshot, a shared terminal, or if another person got
+access to the Mac or the GitHub account. An agent that sees the key anywhere, or hears of this, **stops, tells the user at once and asks them to
+make a new key**. Do not repeat the key. Send no more encrypted files until the new key works. Give the user these steps:
+
+1. If another person had access to the Mac or to GitHub, close that access first. If not, they get the new key too.
+2. Decrypt the old results that are still needed ("Send private files", step 4). The new key cannot open them.
+3. Replace the key in the keychain (`-U` replaces the old one):
+
+   ```bash
+   printf 'add-generic-password -U -s gcode-optimizer -a job-key -w %s\n' "$(openssl rand -hex 32)" | security -i
+   ```
+
+4. Do steps 2 and 3 of "Make the key": copy it to GitHub and test it.
+5. Remove the runs that have encrypted files or results. The first command lists the jobs. Each deletion is final, so the user decides:
+
+   ```bash
+   gh run list --workflow job.yml --limit 100
    ```
 
    ```bash
-   COPYFILE_DISABLE=1 tar cz --no-xattrs -C FOLDER . | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:JOB_KEY -out runs/in.enc
+   gh run delete RUN
    ```
 
-3. Send it. `.github/sealed-job.sh` decrypts it, runs `run.sh` and encrypts everything that it writes, its log too:
+6. Count everything that was encrypted with the old key as public. Others can have a copy, and the new key does not protect it.
+
+If the key is lost but not leaked, only steps 3 and 4 are necessary. Old results that are still encrypted are then lost.
+
+### Send private files
+
+1. The agent puts the files and a script `run.sh` in a folder in `runs/`. `run.sh` starts in the project folder, reads `$IN` and writes to `$OUT`.
+2. The user encrypts the folder:
+
+   ```bash
+   COPYFILE_DISABLE=1 tar cz --no-xattrs -C runs/FOLDER . | JOB_KEY="$(security find-generic-password -s gcode-optimizer -a job-key -w)" openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:JOB_KEY -out runs/in.enc
+   ```
+
+3. The agent sends it. `.github/sealed-job.sh` decrypts it, runs `run.sh` and encrypts everything that it writes, its log too:
 
    ```bash
    ./dev job --send runs/in.enc -- .github/sealed-job.sh
    ```
 
-4. Decrypt the results, and then remove the key from the shell:
+4. The user decrypts the results:
 
    ```bash
-   mkdir -p runs/out && openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:JOB_KEY -in runs/jobs/ID/out-0/result.enc | tar xz -C runs/out
+   mkdir -p runs/out && JOB_KEY="$(security find-generic-password -s gcode-optimizer -a job-key -w)" openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:JOB_KEY -in runs/jobs/ID/out-0/result.enc | tar xz -C runs/out
    ```
 
-   ```bash
-   unset JOB_KEY
-   ```
-
-For a test, the encryption also works without the secret: `JOB_KEY=test` in front of `.github/sealed-job.sh`. That key is public, so use
-only public samples.
+To test a change of `sealed-job.sh`, no secret is necessary: encrypt public samples with the key `test`, and write `JOB_KEY=test` in front of
+`.github/sealed-job.sh`. Everyone can see that key.
 
 ### Keep it secure
 
 - Never write the key in a file, a command, a chat or a log. `-pass env:JOB_KEY` keeps it out of the list of processes.
 - Each person who can push to the repository can use the secret in a workflow. Today that is only the user.
 - Others can still see the size of the files, the time and the exit code.
-- An encrypted file that was public can be copied. If the key becomes known, all old files are open. Make a new key then; it protects
-  only new files. `gh run delete RUN` removes a run with its results, but GitHub can keep the commit for some time.
+- An encrypted file that was public can be copied. If the key leaks, all old files are open: see "If the key leaks".
+  `gh run delete RUN` removes a run with its results, but GitHub can keep the commit for some time.
 - This protects against reading, not against changes. Only a person who can push can change a file.
 - Without `.github/sealed-job.sh` the results and the log are public, also when the input was encrypted. `job.yml` gives the key only to
   commands that name this script.

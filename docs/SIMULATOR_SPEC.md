@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.2, draft, 2026-12-18. Steps 1 to 3 of section 15 are done: the hard checks C1 to C10 and the scores (`gbench`), and the comparison of algorithms (`scripts/compare.py`). Results: [FINDINGS.md](FINDINGS.md).
+Version 0.2, draft, 2026-12-18. Steps 1 to 4 of section 15 are done: the hard checks, the scores, the risks and the material files (`gbench`), and the comparison of algorithms (`scripts/compare.py`). Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -415,7 +415,7 @@ We can try algorithms after step 3.
 
 | No. | Question | Proposal |
 |---|---|---|
-| Q1 | Which humidity value does this printer send? | Read the printer status one time. Some firmware does not send it. |
+| Q1 | Which humidity value does this printer send? | Answer (2026-12-19): only `humidity`, a level from 1 to 5. It does not send `humidity_raw` (%). So a person must give the value, or we use 50%. |
 | Q2 | What is the time limit for an `accurate` run? | 30 minutes. A person can change it in `config.toml`. |
 | Q3 | Where does the `accurate` mode examine private models? | On the Mac with 2 cores |
 | Q4 | Are the start values in section 8.1 correct? | Yes, until there is data from a test print |

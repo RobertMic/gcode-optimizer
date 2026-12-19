@@ -24,6 +24,7 @@ The default output stays in `prints/<model>/`.
 | `--material TPU` | It must be this kind of plastic |
 | `--filaments printer` / `project` | What is loaded (default), or the project's own |
 | `--filament "NAME"` | One preset for everything |
+| `--humidity wet` / `A4=60` | Humidity (%) of the air where the spools were: 0 to 100, `dry` (10), `normal` (50) or `wet` (90), for all or per slot. Default: what the AMS measured in %. An AMS that sends only a level from 1 to 5 gives 50% and a warning |
 | `--keep wall_loops,layer_height` | Leave these project settings alone |
 | `--plate N` `--out DIR` | Plate (1); output folder (`prints/<model>`) |
 | `--tries N` `--time-limit SEC` | Search effort (45 settings, 90 s) |
@@ -79,7 +80,8 @@ it looks close enough to it; clear passes only for clear. An STL without a colou
 | `body`, `brim_type`, `brim_width` | Resolved preset and brim settings. Width is in mm and only applies when a brim is printed |
 | `support` | Requested `mode`, scan `recommendation` (none, plate, everywhere or unknown), `reason` if unavailable, project `enabled`, `type`, `plate_only`, sliced `volume_mm3` and `regions` |
 | `hotend`, `plate_type`, `layer_height`, `walls`, `infill`, `sliders`, `settings_changed` | What was chosen |
-| `printer`, `filament_source`, `filaments`, `filament_changes` | The printer, where the filament list came from, slots, the spool's colour, `model_colour` and `wanted`, and the number of changes |
+| `printer`, `filament_source`, `filaments`, `filament_changes` | The printer, where the filament list came from, slots, the spool's colour, `model_colour` and `wanted`, `humidity` (%) and `humidity_from` (`option`, `ams`, or `assumed` = 50% because nothing is known), and the number of changes |
+| `risks` | Possible problems that the simulator found in the G-code of the print. They do not stop the print. See "The risks of `gbench`" below |
 | `reordered`, `reorder_note` | Whether `gopt`'s order is used, and why not |
 | `alternatives`, `other_hotends`, `tried`, `rejected`, `seconds_taken` | Other results, and the search itself |
 
@@ -132,6 +134,37 @@ use the slicer settings. All values go from 0 to 1 and compare prints of the sam
 | `strength.bond` | Bond between layers: thick layers are pressed together less |
 | `strength.weakest`, `weakest_z` | Plastic in the weakest layer, and its height |
 
+`scores.losses` shows what the risks below take from the scores: `strings`, `sag` and `holes` (0 is best) and `strength` (a factor, 1 is best).
+
+### The risks of `gbench`
+
+A risk is a possible problem. It never becomes a `fail` and never changes the exit code. `risks` is always in the JSON.
+
+| Risk | Finds | Confidence |
+|---|---|---|
+| R1 stringing | The nozzle moves through open air without a retraction, or for a long time | medium or low |
+| R3 time between layers | A layer is shorter than the cooling time of its filament | medium |
+| R4 weak bonds | A layer touches the layer below on less than half of the solid area. It never changes a score | low |
+| R5 curl and sag | A long bridge, or a free overhang | low |
+| R6 incorrect fan speed | The fan speed is not that of the reference, or it is slower than the filament profile permits | high or medium |
+| R7 print becomes loose | A tall object on a small foot | low |
+| R9 moisture | A filament that was in air of more than 50% humidity. Wet plastic makes a weaker part | medium or low |
+
+R2 and R8 need the `accurate` mode of the specification, which does not exist yet. Each risk has `risk`, `name`, `count`, `new` and the
+first 20 `findings`. A finding has `kind`, `confidence`, `line`, `layer`, `to_layer`, `time_s`, `position`, `model_position`, `object`,
+`filament`, `value`, `limit`, `unit` and `in_reference`: true if the reference has the same problem, false if it does not, null if
+nothing was compared. `new` counts the ones that the reference does not have.
+
+`materials/` has one file for each material with its effects (`moisture`, `stringing`, `layer_bond`, `shrinkage`, `sag`) and their sources.
+An effect is `on`, `off` or `like <material>`. `off` does not change a score. `like` uses the data of the other material, with low
+confidence. `materials` in the JSON shows for each filament the file, the `humidity`, its source, and the state of each effect.
+
+| Option | Meaning |
+|---|---|
+| `--rh [N=]VALUE` | Humidity (%) for filament N (from 1) or for all; also `dry`, `normal` or `wet` |
+| `--ams-rh [N=]VALUE` | The same, as the AMS measured it. `--rh` comes first |
+| `--effect [N=]NAME=STATE` | Changes one effect for this run: `--effect 2=moisture=off`, `--effect "sag=like Bambu ABS"` |
+
 ## “No route to host” on macOS
 
 Check **System Settings > Privacy & Security > Local Network** for the app running the command
@@ -180,7 +213,7 @@ security add-generic-password -U -s gcode-optimizer -a printer-address -w
 | `scripts/compare.py PRINT ... [--only NAMES] [--skip NAMES] [--want …] [--plate N] [--record FILE] [--list]` | Finds which algorithms make a print better: each alone, then the good ones together, all with the hard checks. PRINT is a project (it is sliced, without a prime tower) or sliced G-code (nothing is sliced; only the G-code algorithms). `--list` shows the algorithms. Adds each result to `runs/algorithms.jsonl`. Exit 0 all compared, 2 one print could not be |
 | `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
 | `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |
-| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks (next section). `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 no check failed, 1 a check failed, 2 the file could not be examined |
+| `verifier/target/release/gbench FILE.gcode [--ref F] [--limits F] [--model M] [--flag NAME=V] [--ref-cache F] [--save-grid F] [--raster] [--cell MM] [--tip MM] [--rh V] [--ams-rh V] [--effect E] [--png F] [--json F] [--brief] [--m73 OUT]` | Times and checks (see above). `--save-grid` keeps the drawn print for a later `--ref-cache`. Exit 0 no check failed, 1 a check failed, 2 the file could not be examined |
 | `verifier/target/release/gopt IN.gcode OUT.gcode [--first N] [--tol MM] [--tip MM] [--max-rise MM] [--smart-hop] [--keep-order] [--dry]` | Reorders. `--keep-order` keeps the slicer's order and filament changes: with `--smart-hop`, only unnecessary lifts go. Exit 0 written, 1 no schedule, 2 not supported, 3 nothing to gain |
 | `python3 tests/run.py --quick` | The cheap tests. Nothing is sliced |
 | `python3 tests/run.py [NAME]` | All tests, or only matching samples. On GitHub only; exit 2 elsewhere, unless the user allows `--yes-the-meat-bag-said-its-ok` |

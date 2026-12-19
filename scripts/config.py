@@ -183,6 +183,29 @@ def changes(pairs):
     return out
 
 
+HUMIDITY = {'dry': 10.0, 'normal': 50.0, 'wet': 90.0}
+
+
+def humidity(pairs):
+    """['50', 'a4=wet'] -> {None: 50.0, 'A4': 90.0}, in % relative humidity. Commas work too. None means all slots."""
+    out = {}
+    for p in (x.strip() for s in pairs for x in s.split(',')):
+        if not p:
+            continue
+        k, eq, v = p.rpartition('=')
+        k, v = k.strip().upper(), v.strip().lower()
+        if eq and not SLOT.fullmatch(k):
+            raise ConfigError(f'"{k}" is not a slot (such as A4 or EXT)')
+        try:
+            n = HUMIDITY[v] if v in HUMIDITY else float(v)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 100:
+            raise ConfigError(f'"{v}" is not a humidity: use dry, normal, wet or 0 to 100')
+        out[k or None] = n
+    return out
+
+
 def apply(cfg, new):
     """A copy of the config as if `new` (from changes()) were on the printer."""
     d = {'hotend': cfg['loaded']['hotend'], 'plate': cfg['loaded']['plate'], **cfg['loaded']['slots'], **new}

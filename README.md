@@ -174,10 +174,11 @@ verifier/              Rust library + binaries (no dependencies beyond serde)
   gbench FILE [--ref REF] [--limits F] [--raster] [--png out.png] [--json out.json] [--m73 out.gcode]
          time to print (Bambu-calibrated planner), lower bound and efficiency, time by section/role,
          flow histogram, hard checks C1 to C10 (collisions, machine and profile limits, plastic in position;
-         docs/SIMULATOR_SPEC.md), deposition raster (nozzle collisions,
+         docs/SIMULATOR_SPEC.md), risks (stringing, sag, moisture and more; docs/CLI.md), deposition raster (nozzle collisions,
          re-heat times), bead-by-bead comparison with a reference, M73 progress rewrite
   gopt IN OUT [--tol MM] [--tip MM] [--smart-hop] [--keep-order] [--dry]
          dependency-graph colour scheduler described above
+materials/             what moisture, travel and overhangs do to each filament, with the source of each value
 scripts/
   autoprint.py   model (.3mf/.stl) → best checked settings → ready-to-print file + report
   config.py      reads config.toml: what you own, what is loaded, default sliders; records swaps

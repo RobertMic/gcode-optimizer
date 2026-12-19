@@ -131,6 +131,26 @@ def block(height=HEIGHT, infill=4, speed=6000, size=20, tall=4.8, skin=0.8):
     return p.text()
 
 
+def bridge(span, config=None, role='Bridge'):
+    """Two towers of 6 mm, and then three layers that go from one to the other. `span` mm have nothing below them."""
+    p = Print(config)
+    for i in range(1, 11):
+        p.layer(i * HEIGHT)
+        for obj in (0, 1):
+            p.square(1, 100 + obj * (6 + span), 100, 6, i * HEIGHT)
+    for i in range(11, 14):
+        z = i * HEIGHT
+        p.layer(z)
+        p.top = z
+        p.add(f'G1 Z{z + 0.4:.3f} F1200', 'G1 X100 Y100.5 F30000', f'G1 Z{z:.3f} F1200', f'G1 E{p.back:g} F1800', f'; FEATURE: {role}', 'G1 F3000')
+        for n in range(12):
+            x = 100 + (12 + span) * (n % 2 == 0)
+            p.add(f'G1 X{x:.3f} Y{100.5 + n * WIDTH:.3f} E{(12 + span) * BEAD:.5f}', f'G1 X{x:.3f} Y{100.5 + (n + 1) * WIDTH:.3f} E{WIDTH * BEAD:.5f}')
+        p.add('G1 E-.8 F1800')
+        p.back = 0.8
+    return p.text()
+
+
 def print_part(lines):
     """First and last line index of the print itself."""
     return next(i for i, l in enumerate(lines) if l.startswith('; MACHINE_START_GCODE_END')), \
@@ -217,6 +237,13 @@ def plastic_in_the_corner(lines):
 
 def fan_off(lines):
     lines.insert(in_layer(lines, 0.5)[0], 'M106 S0')
+
+
+def no_retraction(lines):
+    """The filament is not pulled back before a travel. It stays in the nozzle and drips."""
+    a = layer_starts(lines)[0]
+    first = next(i for i in range(a, len(lines)) if lines[i] == 'G1 E-.8 F1800')
+    lines[first:] = [l for l in lines[first:] if l not in ('G1 E-.8 F1800', 'G1 E0.8 F1800')]
 
 
 def broken(text, fault, *args):

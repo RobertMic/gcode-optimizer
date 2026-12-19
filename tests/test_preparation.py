@@ -91,6 +91,18 @@ class Presets(unittest.TestCase):
         self.assertNotIn('text and codes', warn[0])
 
 
+class Humidity(unittest.TestCase):
+    slots = {0: {'slot': 'A1', 'humidity': 30.0}, 1: {'slot': 'A4', 'humidity': 30.0}, 2: {'slot': 'EXT', 'humidity': None}, 3: {'slot': None}}
+
+    def test_the_user_comes_before_the_ams(self):
+        args = lambda given, mapping={}: ap.humidity_args(self.slots, mapping, given)
+        self.assertEqual(args({}), ['--ams-rh', '1=30', '--ams-rh', '2=30'], 'nothing is known of a spool that is not in the AMS')
+        self.assertEqual(args({'A4': 90.0}), ['--ams-rh', '1=30', '--rh', '2=90'])
+        self.assertEqual(args({None: 50.0, 'EXT': 10.0})[:2], ['--rh', '50'])
+        self.assertIn('3=10', args({None: 50.0, 'EXT': 10.0}))
+        self.assertEqual(args({}, {2: 1}), ['--ams-rh', '1=30'], 'a merged filament does not print')
+
+
 class Diagnostics(unittest.TestCase):
     def test_generic_result_includes_parameter_and_remedy(self):
         with tempfile.TemporaryDirectory() as d:

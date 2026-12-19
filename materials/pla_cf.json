@@ -1,0 +1,26 @@
+{
+  "name": "PLA-CF",
+  "type": "PLA-CF",
+  "effects": {
+    "moisture": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament. It is mostly PLA."
+    },
+    "stringing": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament. It is mostly PLA."
+    },
+    "layer_bond": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament. It is mostly PLA."
+    },
+    "shrinkage": {
+      "state": "off",
+      "reason": "Only the accurate mode will use shrinkage."
+    },
+    "sag": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament. It is mostly PLA."
+    }
+  }
+}

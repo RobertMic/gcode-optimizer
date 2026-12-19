@@ -1,0 +1,26 @@
+{
+  "name": "PLA Wood",
+  "type": "PLA",
+  "effects": {
+    "moisture": {
+      "state": "off",
+      "reason": "We have no applicable data. It contains wood, which takes up water in another way."
+    },
+    "stringing": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    },
+    "layer_bond": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    },
+    "shrinkage": {
+      "state": "off",
+      "reason": "Only the accurate mode will use shrinkage."
+    },
+    "sag": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    }
+  }
+}

@@ -38,6 +38,9 @@ with speed or quality selects at least four walls and 40% infill. Check `body`, 
 `brim_type` for the actual choices. Use `--body standard` for the unrestricted search or `--keep`
 for project settings the user wants preserved.
 
+If the user says that a spool was in a humid room or in a dry box, add `--humidity wet`, `dry` or a percentage, also for
+one slot (`A4=60`). Do not ask: without the option, the AMS value or 50% is used.
+
 Default `--supports auto` scans for overhangs and can add plate-only support. Use `--supports project`
 to preserve project settings, `off` to disable support, or `plate` for normal automatic supports from
 the bed. Consider `everywhere` only where supports starting on the model can be removed.
@@ -118,7 +121,9 @@ exit code 1. Tell the user:
 2. `before_printing`: what to change on the printer first, if anything.
 3. `hotend`, `plate_type`, and `filaments`: which slot prints which colour. Repeat every `wrong_colours` entry.
 4. **Every entry in `warnings`**, in plain words. Missing colours and an unread printer are the usual ones.
-5. One or two `alternatives`, if a small change in time buys much better quality or strength.
+5. `risks`, if there are any: name the problem and the height or object, and call it possible, not certain. Those with low confidence
+   are estimates that no test print confirmed. For a wet filament, tell the user to dry it first.
+6. One or two `alternatives`, if a small change in time buys much better quality or strength.
 
 `quality_score` and `strength_score` are estimates for comparing settings of one model. Never present them as
 measured strength, and never promise that a part will hold a load. Distinguish the support recommendation

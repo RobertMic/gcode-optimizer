@@ -61,6 +61,13 @@ class Understanding(unittest.TestCase):
         s = printer.slots({'ams': {'ams': [{'id': '1', 'tray': [dict(t, id='2')]}]}, 'vt_tray': t})
         self.assertEqual([x['slot'] for x in s], ['B3', 'EXT'])
 
+    def test_humidity_of_each_ams(self):
+        t = {'tray_type': 'PLA', 'tray_color': '112233FF'}
+        ams = lambda n, **kw: {'id': str(n), 'tray': [dict(t, id='0')], **kw}
+        s = printer.slots({'ams': {'ams': [ams(0, humidity='4', humidity_raw='32'), ams(1, humidity='3'), ams(2, humidity_raw='0'), ams(3, humidity_raw='101'), ams(128, humidity_raw=47)]}, 'vt_tray': t})
+        self.assertEqual({x['slot']: x['humidity'] for x in s}, {'A1': 32, 'B1': None, 'C1': None, 'D1': None, 'HT-A': 47, 'EXT': None},
+                         'the index from 1 to 5 is not a percentage, and the external spool is not in the AMS')
+
     def test_strange_values_do_not_crash(self):
         self.assertEqual(printer.slots({}), [])
         self.assertEqual(printer.slots({'ams': None}), [])

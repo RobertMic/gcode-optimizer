@@ -10,6 +10,14 @@ class Config(unittest.TestCase):
             helpers.cfg(**kw)
         return str(e.exception)
 
+    def test_humidity(self):
+        self.assertEqual(config.humidity([]), {})
+        self.assertEqual(config.humidity(['wet']), {None: 90})
+        self.assertEqual(config.humidity(['35', 'a4=dry, EXT=normal']), {None: 35, 'A4': 10, 'EXT': 50})
+        for bad in ('damp', '101', '-1', 'nan', 'A9=50', '=50', 'A1='):
+            with self.subTest(bad), self.assertRaises(config.ConfigError):
+                config.humidity([bad])
+
     def test_the_real_file(self):
         c = config.load()
         self.assertEqual([h['diameter'] for h in c['hotends']], [0.2, 0.4, 0.6])

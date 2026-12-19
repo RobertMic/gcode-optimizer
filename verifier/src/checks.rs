@@ -10,6 +10,7 @@ use crate::config::{EmbeddedConfig, Limits};
 use crate::machine::{Event, Move, MoveKind, Program, Section};
 use crate::planner::{Thermal, Timing};
 use crate::report::Report;
+use crate::risks::{Facts, Ground, Touch, Watch};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -116,6 +117,7 @@ pub struct RefFacts {
     surface: Vec<[i32; 3]>,
     surface_tool: Vec<i32>,
     extent: Option<[f64; 6]>,
+    pub(crate) risks: Facts,
 }
 
 impl RefFacts {
@@ -135,18 +137,24 @@ impl RefFacts {
             surface,
             surface_tool,
             extent: extent(prog),
+            risks: run.watch.finish(),
         }
     }
 }
 
-/// Check one file. Without a reference, C10 cannot run and nothing is a `baseline`.
-pub fn check(text: &str, prog: &Program, timing: &Timing, report: &Report, lim: &Limits, tip: f64, reference: Option<&RefFacts>) -> Checks {
+/// The front left corner of each object.
+pub type Corners = HashMap<i32, [f64; 3]>;
+
+/// Check one file, and collect the facts for the risks. Without a reference, C10 cannot run and nothing is a `baseline`.
+pub fn check(text: &str, prog: &Program, timing: &Timing, report: &Report, lim: &Limits, tip: f64, reference: Option<&RefFacts>) -> (Checks, Facts, Corners) {
     let mut run = Run::new(text, prog, timing, lim, reference);
     run.tip = tip;
     run.all();
     run.profile(report);
     let compared = run.same_plastic();
-    run.finish(compared)
+    let facts = std::mem::replace(&mut run.watch, Watch::new("", prog, timing, lim)).finish();
+    let corners = run.corners.clone();
+    (run.finish(compared), facts, corners)
 }
 
 pub(crate) fn aux_role(role: &str) -> bool {
@@ -216,6 +224,10 @@ struct Cell {
     line: u32,
     path: u32,
     support: bool,
+    /// An outer wall: a string is visible there.
+    outer: bool,
+    /// When the plastic was put down (s).
+    time: f32,
 }
 
 struct Map {
@@ -326,6 +338,16 @@ impl Map {
         }
     }
 
+    /// The plastic at a position, for the risks.
+    fn ground(&self, x: f64, y: f64) -> Ground {
+        let (ix, iy) = (((x - self.x0) / CELL).floor(), ((y - self.y0) / CELL).floor());
+        if ix < 0.0 || iy < 0.0 || ix >= self.nx as f64 || iy >= self.ny as f64 {
+            return None;
+        }
+        let c = &self.cells[iy as usize * self.nx + ix as usize];
+        (c.line != 0).then_some((c.height as f64, c.outer))
+    }
+
     fn centre(&self, i: usize) -> (f64, f64) {
         (self.x0 + ((i % self.nx) as f64 + 0.5) * CELL, self.y0 + ((i / self.nx) as f64 + 0.5) * CELL)
     }
@@ -377,16 +399,20 @@ impl Map {
         }
     }
 
-    fn put(&mut self, s: &Seg, r: f64, height: Option<f64>, line: u32, path: u32, support: bool) {
+    /// Put down a bead. `touch` sees each cell as it was before.
+    fn put(&mut self, s: &Seg, r: f64, height: Option<f64>, new: Cell, mut touch: Option<&mut Touch>) {
         let mut touched = Vec::with_capacity(256);
         self.under(s, r, |i, t| touched.push((i, t)));
         for (i, t) in touched {
             let z = height.unwrap_or(s.a[2] + t * (s.b[2] - s.a[2])) as f32;
             let c = &mut self.cells[i];
+            if let Some(touch) = &mut touch {
+                touch.cell(t, c.height, c.time, c.line == 0, c.support != new.support);
+            }
             if z < c.height {
                 continue;
             }
-            *c = Cell { height: z, line, path, support };
+            *c = Cell { height: z, ..new };
             let (ix, iy) = (i % self.nx, i / self.nx);
             let k = iy / SMALL * self.sx + ix / SMALL;
             if self.small[k] < z {
@@ -421,6 +447,8 @@ struct Run<'a> {
     outside: HashSet<(Section, String)>,
     cold: HashMap<Section, f64>,
     floating: Vec<[f64; 3]>,
+    /// Collects the facts for the risk checks.
+    watch: Watch<'a>,
 }
 
 /// A path: beads that follow each other without a travel between them.
@@ -484,6 +512,7 @@ impl<'a> Run<'a> {
             outside: HashSet::new(),
             cold: HashMap::new(),
             floating: Vec::new(),
+            watch: Watch::new(text, prog, timing, lim),
         }
     }
 
@@ -554,8 +583,12 @@ impl<'a> Run<'a> {
                     if !self.only_reference {
                         self.collisions(i, m, &map);
                     }
+                    if m.kind != MoveKind::Extrude {
+                        self.watch.travel(i, m, now, |x, y| map.ground(x, y));
+                    }
                     self.lay(i, m, &mut map, &mut path);
                 }
+                Event::Fan { fan, speed, .. } => self.watch.fan(*fan as i32, *speed),
                 _ => {}
             }
             let d = self.timing.dur[i];
@@ -697,7 +730,7 @@ impl<'a> Run<'a> {
         if m.section != Section::Print {
             // a purge line: round, or flat if it is wider than the nozzle is high
             let round = (4.0 * m.de * self.lim.filament_area(m.tool) / m.xy_len().max(1e-6) / std::f64::consts::PI).sqrt();
-            map.put(&s, (round / 2.0).clamp(0.05, 1.0), Some(s.min_z().min(round).max(0.0)), m.line, path.id, false);
+            map.put(&s, (round / 2.0).clamp(0.05, 1.0), Some(s.min_z().min(round).max(0.0)), Cell { line: m.line, path: path.id, time: self.timing.start[i] as f32, ..Cell::default() }, None);
             return;
         }
         if path.start == i {
@@ -722,7 +755,19 @@ impl<'a> Run<'a> {
                 path.on_something = touch;
             }
         }
-        map.put(&s, r, None, m.line, path.id, support);
+        let outer = self.watch.is_outer(m);
+        let time = self.timing.start[i] as f32;
+        let mut touch = Touch {
+            z: m.to[2],
+            height: m.layer_height,
+            low: s.min_z() - m.layer_height - LIE,
+            gap: self.lim.space.support_gap,
+            time,
+            bins: vec![[0, 0]; (m.xy_len().ceil() as usize).max(1)],
+            ..Touch::default()
+        };
+        map.put(&s, r, None, Cell { height: 0.0, line: m.line, path: path.id, support, outer, time }, Some(&mut touch));
+        self.watch.bead(i, m, &touch, CELL * CELL);
     }
 
     fn end_path(&mut self, p: &Path) {

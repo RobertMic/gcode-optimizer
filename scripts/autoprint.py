@@ -37,6 +37,11 @@ what is on the printer, and swaps
   --filament NAME    one Bambu Studio preset for everything, loaded or not, e.g. "PolySonic PLA"
   --keep KEYS        Bambu Studio settings of the project to leave alone, e.g. wall_loops,layer_height
 
+how wet the filament is
+  --humidity VALUE   relative humidity (%) where the spools were kept: 0 to 100, or dry (10), normal (50), wet (90).
+                     A4=VALUE is for one slot. Without it: what the AMS measures, else 50 with a warning.
+                     Wet filament makes weaker parts, so this changes the strength score
+
 other
   --out DIR          output folder (default: prints/<model name>)
   --plate N          plate of a multi-plate project (default 1)
@@ -294,6 +299,7 @@ class Bench:
         self.body, self.aids = body, aids or {}
         self.limits, self.base, self.ref, self.ref_key = {}, {}, None, ''
         self.rough = set()      # hot ends where losing much of the model's detail is put up with, as nothing better is fitted
+        self.humidity = []      # arguments for gbench
 
     def add(self, nozzle, project):
         self.projects[nozzle], self.prints[nozzle], self.cfg[nozzle] = project, fingerprint(project), read_cfg(project)
@@ -342,7 +348,7 @@ class Bench:
 
     def one(self, p):
         s = self.settings(p)
-        key = hashlib.sha256(json.dumps([5, self.prints[p.nozzle], self.ref_key, s, self.plate], sort_keys=True).encode()).hexdigest()[:32]
+        key = hashlib.sha256(json.dumps([6, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity], sort_keys=True).encode()).hexdigest()[:32]
         cached = os.path.join(CACHE, key + '.json')
         if os.path.exists(cached):
             return self.result(p, s, **json.load(open(cached)))
@@ -350,7 +356,7 @@ class Bench:
         try:
             g = self.slice(name, self.projects[p.nozzle], s)
             d = os.path.join(self.work, name)
-            look = ('--limits', self.limits[p.nozzle], '--ref', self.ref, '--ref-cache', self.ref + '.grid', '--raster', '--tip', str(tip_for(p.nozzle)))
+            look = ('--limits', self.limits[p.nozzle], '--ref', self.ref, '--ref-cache', self.ref + '.grid', '--raster', '--tip', str(tip_for(p.nozzle)), *self.humidity)
             if self.colours > 1:
                 g, rep, _, _ = reorder(g, d, tip_for(p.nozzle), log=lambda x: None)
             j = gbench(g, os.path.join(d, 'look.json'), *look)[0]
@@ -385,6 +391,29 @@ def filament_use(report, n):
     """Share of the model's plastic per filament of the project, from a gbench report."""
     v = (report['volume_by_tool_mm3'] + [0] * n)[:n]
     return [x / max(sum(v), 1e-9) for x in v]
+
+
+def simulated(gcode, work, tip, humidity, picks, warn):
+    """What gbench says about the filaments and the risks of the finished file. picks: {filament number: slot}.
+    Returns ({filament number: {'humidity', 'humidity_from'}}, the risks it found). A risk never stops a print."""
+    path = os.path.join(work, 'finished.gcode')
+    with open(path, 'wb') as f:
+        f.write(gcode)
+    j = gbench(path, path + '.json', '--tip', str(tip), *humidity)[0]
+    used = [m for m in j['materials'] if m['filament'] in picks]
+    where = lambda n: picks[n]['slot'] or filaments.title(picks[n])
+    unknown = [where(m['filament']) for m in used if m['humidity']['source'] == 'assumed']
+    if unknown:
+        warn.append(f"the humidity of {', '.join(unknown)} is not known, so the strength estimate uses 50%. If the spool was in humid or dry air, add --humidity")
+    risks = []
+    for r in j['risks']:
+        for f in r['findings']:
+            if f['kind'] == 'wet_filament' and f['filament'] in picks:
+                warn.append(f"dry the filament in {where(f['filament'])} before you print: at {f['value']:g}% humidity the part becomes weaker")
+        for f in r['findings'][:3]:
+            risks.append({'risk': r['risk'], 'name': r['name'], 'count': r['count'],
+                          **{k: f[k] for k in ('kind', 'confidence', 'layer', 'position', 'object', 'filament', 'value', 'limit', 'unit')}})
+    return {m['filament']: {'humidity': m['humidity']['value'], 'humidity_from': m['humidity']['source']} for m in used}, risks
 
 
 def enough_left(package, plate, picks, warn):
@@ -505,6 +534,19 @@ class Job:
         self.used = [i for i, s in enumerate(self.share) if s > 0]
 
 
+def humidity_args(slot_of, mapping, given):
+    """What gbench has to know: the user's values, then what the AMS measured. `given`: see config.humidity."""
+    out = ['--rh', f'{given[None]:g}'] if None in given else []
+    for i, s in slot_of.items():
+        if i + 1 in mapping:
+            continue
+        if s['slot'] in given:
+            out += ['--rh', f"{i + 1}={given[s['slot']]:g}"]
+        elif s.get('humidity') is not None:
+            out += ['--ams-rh', f"{i + 1}={s['humidity']:g}"]
+    return out
+
+
 class Rack:
     """One choice of spools and plate: the project with them in place, ready for any hot end that can print them."""
 
@@ -532,6 +574,7 @@ class Rack:
         self.bench = Bench(self.work, job.a.plate, len(job.used) - len(self.mapping), job.a.keep, self.about,
                            job.a.body, aids)
         self.bench.rough = job.rough
+        self.bench.humidity = humidity_args(self.slot_of, self.mapping, job.a.humidity)
 
     def spool(self, i):
         return self.slot_of.get(i, self.pick[0])
@@ -878,6 +921,7 @@ def run(a, cfg, loaded=None):
         enough_left(dst, a.plate, {i + 1: s for i, s in slot_of.items() if s['slot'] and i + 1 not in mapping}, warn)
         c = read_cfg(proj)
         support = overhangs.report(scan, a.supports, c, r['report']['roles'], warn, r['gcode'])
+        wet, risks = simulated(r['gcode'], work, tip_for(base.point.nozzle), bench.humidity, {i + 1: s for i, s in slot_of.items() if i + 1 not in mapping}, warn)
         regions = detail_report(base, bench.ref_nozzle, scan, warn, c)
         stock_n = job.own if job.own in bench.base else base.point.nozzle
         row = lambda x: {**brief(x), 'walls': int(x.settings.get('wall_loops', c['wall_loops'])), 'infill': x.settings.get('sparse_infill_density', c['sparse_infill_density']), 'chosen': x is base}
@@ -885,14 +929,14 @@ def run(a, cfg, loaded=None):
             'print_file': os.path.abspath(dst), 'question': question, 'setup': now.get('setup'), 'other_hotends': others, 'before_printing': todo,
             'project_file': os.path.abspath(os.path.join(out, name + '_project.3mf')),
             'sliders': sliders, 'colour_matching': matching, 'wrong_colours': wrong, 'estimated_seconds': r['seconds'], 'with_heating_seconds': r['seconds_with_heating'], 'estimated': hm(r['seconds']), 'with_heating': hm(r['seconds_with_heating']),
-            'body': a.body, 'support': support, 'detail_regions': regions,
+            'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks,
             'brim_type': c.get('brim_type'), 'brim_width': c.get('brim_width'),
             'stock': hm(bench.base[stock_n]['total_s']), 'stock_means': f'{"the project" if stock_n == job.own else "Bambu"}\'s own settings on the {stock_n:g} mm hot end and the same filaments',
             'saved_percent': round(100 * (1 - r['seconds'] / bench.base[stock_n]['total_s']), 1),
             'hotend': base.point.nozzle, 'quality_score': round(100 * base.q), 'strength_score': round(100 * base.t), 'colour_score': round(100 * base.colour), 'detail_kept': base.kept, 'detail_compared_with': bench.ref_nozzle,
             'printer': c['printer_settings_id'], 'plate_type': c.get('curr_bed_type'), 'layer_height': c['layer_height'], 'walls': c['wall_loops'], 'infill': c['sparse_infill_density'],
             'filament_source': source,
-            'filaments': [{'filament': i + 1, 'slot': s['slot'], 'name': filaments.title(s), 'id': s.get('id'), 'preset': c['filament_settings_id'][i], 'colour': s['colour'], 'model_colour': own[i] and own[i][:7], 'wanted': wanted[i] and filaments.called(wanted[i])}
+            'filaments': [{'filament': i + 1, 'slot': s['slot'], 'name': filaments.title(s), 'id': s.get('id'), 'preset': c['filament_settings_id'][i], 'colour': s['colour'], 'model_colour': own[i] and own[i][:7], 'wanted': wanted[i] and filaments.called(wanted[i]), **wet.get(i + 1, {'humidity': None, 'humidity_from': None})}
                           for i, s in slot_of.items() if i + 1 not in mapping],
             'filament_changes': r['changes'], 'reordered': r['reordered'], 'reorder_note': r['why_not'],
             'settings_changed': {k: {'from': bench.cfg[base.point.nozzle].get(k), 'to': c.get(k)} for k in base.settings if filaments.first(bench.cfg[base.point.nozzle].get(k)) != filaments.first(c.get(k))},
@@ -940,6 +984,9 @@ def spread(front, win, n=7):
     return sorted([x for x in front if x is not win] + [win], key=lambda x: x.seconds)
 
 
+HUMIDITY_FROM = {'option': '{:g}% (given)', 'ams': '{:g}% (AMS)', 'assumed': '{:g}% (assumed)', None: '-'}
+
+
 def markdown(r, name):
     show = lambda v: ', '.join(dict.fromkeys(map(str, v))) if isinstance(v, list) else str(v)
     s = r['sliders']
@@ -951,8 +998,8 @@ def markdown(r, name):
          f"- Body preset: {r['body']}. Brim: {r['brim_type']} (width setting {r['brim_width']} mm)",
          f"- Scores: quality {r['quality_score']}, strength {r['strength_score']} out of 100 (estimates, for comparing settings of this model)",
          f"- Filament changes: {r['filament_changes']}" + (' (reordered by gopt)' if r['reordered'] else f" (slicer order kept: {r['reorder_note']})"), '',
-         f"## Filaments (from: {r['filament_source']})", '', '| Slot | Filament | Colour | Wanted |', '|---|---|---|---|']
-    o += [f"| {f['slot'] or '-'} | {f['name']} | {f['colour']} | {f['wanted'] or 'any'} |" for f in r['filaments']] + ['']
+         f"## Filaments (from: {r['filament_source']})", '', '| Slot | Filament | Colour | Wanted | Humidity |', '|---|---|---|---|---|']
+    o += [f"| {f['slot'] or '-'} | {f['name']} | {f['colour']} | {f['wanted'] or 'any'} | {HUMIDITY_FROM[f['humidity_from']].format(f['humidity'])} |" for f in r['filaments']] + ['']
     support = r['support']
     where = 'plate only' if support['plate_only'] else 'everywhere'
     active = f"{support['type']} ({where})" if support['enabled'] else 'off'
@@ -972,6 +1019,10 @@ def markdown(r, name):
         o += ['## Before printing', ''] + [f'{i}. {x}' for i, x in enumerate(r['before_printing'], 1)] + ['']
     if r['warnings']:
         o += ['## Check these', ''] + [f'- {w}' for w in r['warnings']] + ['']
+    if r['risks']:
+        o += ['## Possible problems', '', 'Estimates, not measured on test prints. Look at these places in the preview.', '']
+        o += [f"- {x['name']} ({x['kind'].replace('_', ' ')}): " + (f"layer {x['layer']}, " if x['layer'] is not None else '')
+              + f"{x['value']:g} {x['unit']}, limit {x['limit']:g}. Confidence: {x['confidence']}. Found {x['count']} times." for x in r['risks']] + ['']
     if r['other_hotends']:
         o += ['## Other hot ends', '', 'Not suggested at these sliders, but possible:', '', '| Hot end | Time | Quality | Strength | Swap |', '|---|---|---|---|---|']
         o += [f"| {x['hotend']:g} mm | {x['time']} | {x['quality']} | {x['strength']} | {'; '.join(x['swaps'])} |" for x in r['other_hotends']] + ['']
@@ -995,6 +1046,7 @@ def arguments(argv, cfg):
     ap.add_argument('--body', choices=['auto', 'standard', 'functional', 'solid'], default='auto')
     ap.add_argument('--supports', choices=['auto', 'project', 'off', 'plate', 'everywhere'], default='auto')
     ap.add_argument('--filaments', choices=['printer', 'project'], default='printer')
+    ap.add_argument('--humidity', action='append', default=[])
     ap.add_argument('--keep', default=''); ap.add_argument('--plate', type=int, default=1)
     ap.add_argument('--tries', type=int, default=45); ap.add_argument('--time-limit', type=float, default=90, help='stop looking for better settings after this many seconds')
     ap.add_argument('--open', action='store_true')
@@ -1004,6 +1056,7 @@ def arguments(argv, cfg):
     a.warnings = []
     try:
         a.use = config.changes(a.use)
+        a.humidity = config.humidity(a.humidity)
         if a.colours and a.colours.strip().lower() in config.COLOURS:
             a.colours = a.colours.strip().lower()
         elif a.colours is not None:

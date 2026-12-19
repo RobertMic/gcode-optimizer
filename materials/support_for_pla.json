@@ -1,0 +1,26 @@
+{
+  "name": "Support For PLA",
+  "type": "PLA-S",
+  "effects": {
+    "moisture": {
+      "state": "off",
+      "reason": "We have no applicable data. The manufacturer does not give its composition."
+    },
+    "stringing": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    },
+    "layer_bond": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    },
+    "shrinkage": {
+      "state": "off",
+      "reason": "Only the accurate mode will use shrinkage."
+    },
+    "sag": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    }
+  }
+}

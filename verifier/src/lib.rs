@@ -12,15 +12,19 @@
 pub mod checks;
 pub mod config;
 pub mod machine;
+pub mod materials;
 pub mod parse;
 pub mod planner;
 pub mod png;
 pub mod raster;
 pub mod report;
+pub mod risks;
 pub mod scores;
 
 pub use checks::{check, Checks, Outcome, RefFacts};
 pub use config::{EmbeddedConfig, Limits};
+pub use materials::{effect_option, humidity, materials, per_filament, Material, MaterialOptions};
+pub use risks::{risks, Facts, RiskResult};
 pub use machine::{interpret, Event, InterpOptions, Move, MoveKind, Program, Section};
 pub use planner::{plan, Model, Thermal, Timing};
 pub use raster::{compare, rasterize, BBox, Equivalence, Grid, RasterOptions, RasterStats};

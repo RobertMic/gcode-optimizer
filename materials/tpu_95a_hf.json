@@ -1,0 +1,26 @@
+{
+  "name": "TPU 95A HF",
+  "type": "TPU",
+  "effects": {
+    "moisture": {
+      "state": "off",
+      "reason": "We have no applicable data. The study of TPU is not applicable to this print process."
+    },
+    "stringing": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    },
+    "layer_bond": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    },
+    "shrinkage": {
+      "state": "off",
+      "reason": "Only the accurate mode will use shrinkage."
+    },
+    "sag": {
+      "state": "like Bambu PLA Basic",
+      "reason": "We have no data for this filament."
+    }
+  }
+}

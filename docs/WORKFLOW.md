@@ -196,6 +196,7 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 | `--filaments project` | Use the project's own filaments, not what is loaded |
 | `--filament "NAME"` | One preset for everything |
 | `--keep wall_loops,layer_height` | Leave these settings of the project alone |
+| `--humidity wet` | The spools were in humid air. Also `dry`, `normal`, a percentage, or one slot: `A4=60`. Without it: the percentage from the AMS, or 50% if the AMS sends none |
 | `--plate N`, `--out DIR`, `--tries N` | Which plate, where to, how many settings to try (45) |
 
 ## Rules for the model file
@@ -211,6 +212,9 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 - The nozzle and toolhead never touch printed plastic after reordering.
 - Reordering leaves every bead where the slicer put it.
 - Printer G-code and limits are Bambu's factory values, and scripts inside an incoming 3MF are removed.
+
+The report also lists possible problems under "Possible problems": stringing, long bridges, short layers, a wet filament.
+These are estimates. They do not stop a print.
 
 If reordering fails a check, Bambu Studio's order is used and the report says why. Check bed adhesion,
 bridges and support placement in Preview before printing.

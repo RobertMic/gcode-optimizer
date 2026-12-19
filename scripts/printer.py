@@ -187,20 +187,24 @@ def fetch_status(sock, serial, code, timeout=15):
 # ---------------------------------------------------------------- what the status means
 
 def slots(status):
-    """[{slot, type, name, filament_id, colour, clear, remain, weight}] for every slot the printer can name."""
+    """[{slot, type, name, filament_id, colour, clear, remain, weight, humidity}] for every slot the printer can name.
+    `humidity` is the relative humidity (%) in the AMS that holds the spool. It is None for the external spool, and for an
+    AMS that sends only its index from 1 to 5."""
     out = []
 
-    def tray(label, t):
+    def tray(label, t, humidity=None):
         if not isinstance(t, dict) or not t.get('tray_type'):
             return
         c = re.sub(r'[^0-9A-Fa-f]', '', str(t.get('tray_color') or '')).upper().ljust(8, 'F')
         num = lambda k, d: int(float(t.get(k))) if re.fullmatch(r'-?\d+(\.\d+)?', str(t.get(k, ''))) else d
         out.append({'slot': label, 'type': t['tray_type'], 'name': t.get('tray_sub_brands') or t['tray_type'], 'filament_id': t.get('tray_info_idx') or '',
-                    'colour': '#' + c[:6], 'clear': int(c[6:8], 16) < 128, 'remain': num('remain', -1), 'weight': num('tray_weight', 0)})
+                    'colour': '#' + c[:6], 'clear': int(c[6:8], 16) < 128, 'remain': num('remain', -1), 'weight': num('tray_weight', 0), 'humidity': humidity})
     for a in (status.get('ams') or {}).get('ams') or []:
         n = int(a.get('id', 0))
+        raw = str(a.get('humidity_raw', ''))
+        rh = float(raw) if re.fullmatch(r'\d{1,3}(\.\d+)?', raw) and 0 < float(raw) <= 100 else None
         for t in a.get('tray') or []:
-            tray(f'{chr(65 + n)}{int(t.get("id", 0)) + 1}' if n < 26 else f'HT-{chr(65 + n - 128)}', t)
+            tray(f'{chr(65 + n)}{int(t.get("id", 0)) + 1}' if n < 26 else f'HT-{chr(65 + n - 128)}', t, rh)
     ext = status.get('vir_slot') if isinstance(status.get('vir_slot'), list) else [status.get('vt_tray')]
     for i, t in enumerate(ext):
         tray('EXT' if i == 0 else f'EXT{i + 1}', t)
@@ -346,7 +350,7 @@ def loaded(cfg, read=live):
         m = mine.pop(s['slot'], None)
         match = m if m and same(s, m) else next((x for x in (filaments.spool(i, s['slot']) for i in cfg['filaments'].values()) if same(s, x)), None)
         if match:       # the inventory knows more about it: the exact product, a note
-            s = dict(match, remain=s['remain'], weight=s['weight'] or match['weight'])
+            s = dict(match, remain=s['remain'], weight=s['weight'] or match['weight'], humidity=s.get('humidity'))
         if m and match is not m:
             out['warnings'].append(f"config.toml says {s['slot']} holds {filaments.title(m)}, but the printer reports {filaments.title(s)}; used what the printer says")
         slots.append(s)

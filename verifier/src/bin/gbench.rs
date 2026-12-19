@@ -17,6 +17,9 @@
 //!   --png FILE        top view coloured by filament
 //!   --json FILE       write the full report as JSON
 //!   --brief           one line per file
+//!   --rh [N=]VALUE    humidity where filament N was stored: dry, normal, wet or 0 to 100 (%); no N = all filaments
+//!   --ams-rh [N=]VALUE  the same, as measured by the AMS; --rh goes before it
+//!   --effect [N=]NAME=STATE  moisture, stringing, layer_bond, shrinkage or sag of filament N: on, off, "like MATERIAL"
 //!   --m73 OUT         write a copy with M73 progress/remaining-time lines recomputed from this timing
 
 use std::path::PathBuf;
@@ -38,6 +41,7 @@ struct Args {
     json: Option<PathBuf>,
     brief: bool,
     m73: Option<PathBuf>,
+    materials: MaterialOptions,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -56,6 +60,7 @@ fn parse_args() -> Result<Args, String> {
         json: None,
         brief: false,
         m73: None,
+        materials: MaterialOptions::default(),
     };
     let mut it = std::env::args().skip(1);
     let mut file = None;
@@ -85,6 +90,17 @@ fn parse_args() -> Result<Args, String> {
             "--ref-cache" => a.ref_cache = Some(val("--ref-cache")?.into()),
             "--save-grid" => a.save_grid = Some(val("--save-grid")?.into()),
             "--cell" => a.cell = val("--cell")?.parse().map_err(|_| "bad --cell")?,
+            "--rh" | "--ams-rh" => {
+                let v = val(&s)?;
+                let (n, v) = per_filament(&v)?;
+                let to = if s == "--rh" { &mut a.materials.humidity } else { &mut a.materials.ams_humidity };
+                to.push((n, humidity(v)?));
+            }
+            "--effect" => {
+                let v = val("--effect")?;
+                let (n, v) = per_filament(&v)?;
+                a.materials.effects.push((n, effect_option(v)?));
+            }
             "--tip" => a.tip = val("--tip")?.parse().map_err(|_| "bad --tip")?,
             "--png" => a.png = Some(val("--png")?.into()),
             "--json" => a.json = Some(val("--json")?.into()),
@@ -186,7 +202,7 @@ fn main() -> ExitCode {
             if !e.is_empty() {
                 eprintln!("error: {e}");
             }
-            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(18).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
+            eprintln!("{}", include_str!("gbench.rs").lines().skip(2).take(21).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
             return ExitCode::from(2);
         }
     };
@@ -259,7 +275,7 @@ fn main() -> ExitCode {
         }
     };
     let cand = analyze(&text, &lim, &opts);
-    let checks = check(&text, &cand.program, &cand.timing, &cand.report, &lim, a.tip, reference.as_ref().map(|r| &r.facts));
+    let (checks, facts, corners) = check(&text, &cand.program, &cand.timing, &cand.report, &lim, a.tip, reference.as_ref().map(|r| &r.facts));
     if let (Some(p), Some(g)) = (&a.save_grid, &cand.grid) {
         if let Err(e) = g.save(cand.report.total_s, p) {
             eprintln!("error: {}: {e}", p.display());
@@ -322,8 +338,22 @@ fn main() -> ExitCode {
             out["compare"] = serde_json::json!({ "reference": a.reference.as_ref().unwrap().display().to_string(), "time_delta_s": dt, "equivalence": eq });
         }
     }
-    let nozzle = EmbeddedConfig::parse(&text).nums("nozzle_diameter").first().copied().unwrap_or(0.4);
-    if let Some(s) = opts.raster.is_some().then(|| scores(&cand.program, &lim, nozzle, kept)).flatten() {
+    let config = EmbeddedConfig::parse(&text);
+    let materials = match materials(&config, &facts.tools(), &a.materials) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let nozzle = config.nums("nozzle_diameter").first().copied().unwrap_or(0.4);
+    let mut s = opts.raster.is_some().then(|| scores(&cand.program, &lim, nozzle, kept)).flatten();
+    let (risks, losses) = risks(&facts, reference.as_ref().map(|r| &r.facts), &materials, s.as_ref(), &lim, &corners);
+    if !a.brief {
+        print_risks(&materials, &risks);
+    }
+    if let Some(s) = &mut s {
+        s.apply(&losses);
         if !a.brief {
             let (q, t) = (&s.quality, &s.strength);
             println!("\nquality {:.3}: detail {:.2}, lines {:.2}, finish {:.2}, relief {:.2}, holes {:.1}%", q.score, q.detail, q.lines, q.finish, q.relief, q.holes * 100.0);
@@ -331,6 +361,8 @@ fn main() -> ExitCode {
         }
         out["scores"] = serde_json::json!(s);
     }
+    out["materials"] = serde_json::json!(materials);
+    out["risks"] = serde_json::json!(risks);
     if let (Some(p), Some(g)) = (&a.png, &cand.grid) {
         if let Err(e) = g.write_top_png(&lim, p) {
             eprintln!("png: {e}");
@@ -358,6 +390,28 @@ fn print_checks(c: &Checks) {
             println!(
                 "    worst: {} {:.3} {} (limit {:.3}) at line {}, layer {}, ({:.1}, {:.1}, {:.2}){from}",
                 f.kind, f.value, f.unit, f.limit, f.line, f.layer, p[0], p[1], p[2]
+            );
+        }
+    }
+}
+
+fn print_risks(materials: &[Material], risks: &[RiskResult]) {
+    println!("\nrisks (they never make a check fail):");
+    for m in materials {
+        let other: Vec<_> = m.effects.iter().filter(|e| e.1.state != "on").map(|(n, e)| format!("{n} {}", e.state)).collect();
+        println!("    filament {} {}: humidity {:.0}% ({}); {}", m.filament, m.name, m.humidity.value, m.humidity.source, other.join(", "));
+        for w in &m.warnings {
+            println!("        warning: {w}");
+        }
+    }
+    for r in risks.iter().filter(|r| r.count > 0) {
+        let new = if r.new > 0 { format!(" ({} not in the reference)", r.new) } else { String::new() };
+        println!("{} {}: {} times{new}", r.risk, r.name, r.count);
+        if let Some(f) = r.findings.first() {
+            let p = f.position;
+            println!(
+                "    worst: {} {:.2} {} (limit {:.2}), confidence {}, line {}, layer {}, ({:.1}, {:.1}, {:.2})",
+                f.kind, f.value, f.unit, f.limit, f.confidence.word(), f.line, f.layer, p[0], p[1], p[2]
             );
         }
     }

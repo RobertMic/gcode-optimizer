@@ -65,3 +65,22 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - The prime tower is off in the unchanged print, because `gopt` cannot move a tower.
 - A G-code file can only try the G-code algorithms. The settings algorithms need the project, because Bambu Studio must slice again.
 - No algorithm changes the model yet (A2). One that does must show the change to the user (11.2.6).
+
+## Risks and material files (2026-12-19)
+
+`verifier/src/risks.rs` finds R1, R3, R4, R5, R6, R7 and R9. `materials/*.json` has the effects of 11 materials and their sources.
+
+- Only moisture has measured data: PLA and ABS from two studies with another printer and other brands. All other effects are our
+  estimates. A test print must confirm them, above all stringing (R1) and sag (R5).
+- The moisture of the other materials is `like Bambu PLA Basic` with low confidence. For TPU and PLA-CF this can be wrong.
+- 12 local slices from Bambu Studio: R3 one time in each, R4 0 to 1, R5 1 to 3, no R1, R6, R7 or R9. At 50% humidity the strength
+  factor is 0.983. `strings` takes 0 to 0.7% of the quality, `sag` 0 to 0.2%, `holes` 1.8%.
+- 6 of them after `gopt --smart-hop`, against the slicer's file: no new R1, R3, R5, R6 or R7.
+- Synthetic prints: without retraction `strings` goes from 0.003 to 0.033. A bridge of 5 mm gives no R5, one of 20 mm does.
+- The AMS of this printer sends only `humidity`, a level from 1 to 5, and no `humidity_raw` (%). We do not change a level into a
+  percentage, because we have no source for it. So without `--humidity`, this printer always gets 50% and a warning.
+- R4 compares the contact with the solid area between two layers. So it finds sparse infill, not a narrow neck of the model.
+- R4 does not change a score: one study of PLA found no effect of the layer time on the bond.
+- R6 needs a reference with the same settings for high confidence. Without one it only knows the lowest speed of the profile.
+- Cost with risks and a reference: 1.03 to 1.08 s and 262 MB for 160,000 moves.
+- Not checked: how Bambu Studio labels a brim for R7, and `autoprint.py` with a wet spool on a real slice.

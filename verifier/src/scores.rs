@@ -41,6 +41,8 @@ pub struct Scores {
     pub strength: Strength,
     /// Grid for the two scores (mm).
     pub cell: f64,
+    /// What the risks took off.
+    pub losses: Losses,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -515,6 +517,35 @@ fn stiffness<'a>(sections: impl Iterator<Item = (&'a Pair, f64)>) -> (f64, f64) 
     (if soft > 0.0 { length / soft } else { 1.0 }, length)
 }
 
+/// What the risks take off the scores (docs/SIMULATOR_SPEC.md, sections 6.3 and 9).
+#[derive(Debug, Clone, Serialize)]
+pub struct Losses {
+    /// Part of the quality that strings take.
+    pub strings: f64,
+    /// Part of the quality that sag takes.
+    pub sag: f64,
+    /// Part of the plastic that moisture turns into holes.
+    pub holes: f64,
+    /// The strength is multiplied by this.
+    pub strength: f64,
+}
+
+impl Default for Losses {
+    fn default() -> Losses {
+        Losses { strings: 0.0, sag: 0.0, holes: 0.0, strength: 1.0 }
+    }
+}
+
+impl Scores {
+    /// An effect that is `off` has no loss, so it changes nothing.
+    pub fn apply(&mut self, l: &Losses) {
+        self.quality.holes = clamp(self.quality.holes + l.holes);
+        self.quality.score *= clamp(1.0 - l.holes) * clamp(1.0 - l.strings - l.sag);
+        self.strength.score *= clamp(l.strength);
+        self.losses = l.clone();
+    }
+}
+
 /// How well a bead holds to the layer below it: less for a thick bead from a small nozzle.
 pub fn bond(height: f64, nozzle: f64) -> f64 {
     1.0 - 0.3 * clamp((height / nozzle - 0.4) / 0.35)
@@ -603,7 +634,7 @@ pub fn scores(prog: &Program, lim: &Limits, nozzle: f64, kept: f64) -> Option<Sc
         all.flat += p.flat;
     }
     all.dense_volume = beads.iter().filter(|b| b.class & (OUTER | DENSE) != 0).map(|b| b.volume).sum();
-    Some(Scores { quality: quality(&beads, &all, cell, nozzle, kept), strength: strength(&scene, &all, nozzle), cell })
+    Some(Scores { quality: quality(&beads, &all, cell, nozzle, kept), strength: strength(&scene, &all, nozzle), cell, losses: Losses::default() })
 }
 
 fn quality(beads: &[Bead], s: &Sums, cell: f64, nozzle: f64, kept: f64) -> Quality {

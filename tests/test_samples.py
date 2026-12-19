@@ -169,9 +169,17 @@ class Odd(Pipeline):
         g, j = self.slice('s_two', two, {'print_sequence': 'by object'})
         self.assertEqual(failed(j), {})
         text = open(g, errors='replace').read()
-        z = [float(x) for x in re.findall(r'^; Z_HEIGHT: ([0-9.]+)', text, re.M)]
-        self.assertTrue(any(b < a for a, b in zip(z, z[1:])), 'the second object starts again at the plate; objects '
-                        f"{set(re.findall(r'^; OBJECT_ID: (.*)', text, re.M))}, {re.findall(r'^; print_sequence.*', text, re.M)}")
+        # the height where each object starts and stops, in the sequence of the file
+        z, runs = None, []
+        for what, v in re.findall(r'^; (Z_HEIGHT|OBJECT_ID): *(\S+)', text, re.M):
+            if what == 'Z_HEIGHT':
+                z = float(v)
+            elif not runs or runs[-1][0] != v:
+                runs.append([v, z, z])
+            else:
+                runs[-1][2] = z
+        tall = [r for r in runs if r[1] is not None and r[2] - r[1] > 7]
+        self.assertEqual(len(tall), 2, f'each object is complete before the next one starts: {len(runs)} runs, {runs[:6]}')
 
     def test_strength_on_two_overhanging_ends(self):
         p = helpers.write_3mf(self.out('ends.3mf'), [

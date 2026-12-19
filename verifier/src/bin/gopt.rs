@@ -145,6 +145,7 @@ struct Elem {
     start: (f64, f64),
     pts: Vec<(f64, f64)>,
     est: f64,            // rough print time of a chunk (s)
+    width: f64,          // widest bead of a chunk (mm)
 }
 
 /// Height field of what has been printed, on 0.5 mm cells.
@@ -171,6 +172,10 @@ impl HMap {
         (0..=n).map(|s| { let t = s as f64 / n as f64; self.around(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, r) }).fold(self.base, f64::max)
     }
 }
+
+/// Space between the flat tip and the side of a higher bead (mm). gbench adds 0.2 mm to the nozzle for the errors of map and
+/// path (check C1). The rest is for the distance between the points of a path.
+const CLEAR: f64 = 0.25;
 
 const HELP: &str = "\
 gopt IN.gcode OUT.gcode [options]      reorder a Bambu Studio print so that it needs fewer filament changes
@@ -314,7 +319,7 @@ fn main() {
                 h += 1;
             }
             let prev = el.len().checked_sub(1);
-            el.push(Elem { kind: EK::Header, conn: (es, i), body: (i, h), prev, layer, tool, z: zl, st: st.clone(), start: (st.x, st.y), pts: vec![], est: 0.0 });
+            el.push(Elem { kind: EK::Header, conn: (es, i), body: (i, h), prev, layer, tool, z: zl, st: st.clone(), start: (st.x, st.y), pts: vec![], est: 0.0, width: 0.0 });
             es = h; i = h; continue;
         }
         if l.starts_with("; filament end gcode") {
@@ -324,7 +329,7 @@ fn main() {
             for x in &lines[i..=j] { st.step(x, None); if let Some(n) = tool_line(x) { t = n; } }
             tool = t;
             let prev = el.len().checked_sub(1);
-            el.push(Elem { kind: EK::Block, conn: (es, i), body: (i, j + 1), prev, layer, tool, z: zl, st: st.clone(), start: (st.x, st.y), pts: vec![], est: 150.0 });
+            el.push(Elem { kind: EK::Block, conn: (es, i), body: (i, j + 1), prev, layer, tool, z: zl, st: st.clone(), start: (st.x, st.y), pts: vec![], est: 150.0, width: 0.0 });
             es = j + 1; i = j + 1; continue;
         }
         let (k, _) = parse(l);
@@ -343,18 +348,20 @@ fn main() {
                 j += 1;
             }
             let mut est = 0.0;
+            let mut width = 0.0f64;
             for x in &lines[i..=last] {
                 let (x0, y0) = (st.x, st.y);
                 let (k, p) = parse(x);
                 st.step(x, Some(&mut pts));
                 if k == K::Ext {
+                    width = width.max(st.width.parse().unwrap_or(0.0));
                     let d = ((st.x - x0).powi(2) + (st.y - y0).powi(2)).sqrt();
                     let vol = p.e.unwrap_or(0.0) * FIL_AREA;
                     est += (d / (st.f / 60.0).max(1.0)).max(vol / qmax);
                 }
             }
             let prev = el.len().checked_sub(1);
-            el.push(Elem { kind: EK::Chunk, conn: (es, i), body: (i, last + 1), prev, layer, tool, z: st.z, st: s0, start, pts, est });
+            el.push(Elem { kind: EK::Chunk, conn: (es, i), body: (i, last + 1), prev, layer, tool, z: st.z, st: s0, start, pts, est, width });
             es = last + 1; i = last + 1; continue;
         }
         i += 1;
@@ -376,6 +383,13 @@ fn main() {
     for (c, &e) in chunks.iter().enumerate() { by_layer[el[e].layer].push(c as u32); }
     let mut near: Vec<Option<Near>> = (0..last_layer + 2).map(|_| None).collect();   // made when needed
     let lz: Vec<f64> = { let mut v = vec![0.0; last_layer + 2]; for e in &el { if e.kind == EK::Header { v[e.layer] = e.z; } } v };
+    // From the side of the flat tip to the middle of a bead that is already higher: half of the widest bead, and the space.
+    let tip = a.tip.max(cfg_num("nozzle_diameter", 0.0));
+    let mut clear = vec![0.0f64; last_layer + 2];
+    for &e in &chunks {
+        let w = el[e].width;
+        clear[el[e].layer] = clear[el[e].layer].max(w / 2.0 + CLEAR);
+    }
     let mut preds: Vec<Vec<u32>> = vec![vec![]; nch];
     let mut sup: Vec<Vec<u32>> = vec![vec![]; nch];   // directly underneath (one layer down)
     let mut seen = vec![u32::MAX; nch];
@@ -386,7 +400,7 @@ fn main() {
         for la in first..lb {
             let dz = lz[lb] - lz[la];
             if dz > a.max_rise + 1e-6 { near[la] = None; continue; }   // the max-rise rule already orders these
-            let d = if dz > a.tol + 1e-9 { a.tip + 0.3 + (dz - a.tol) } else { 0.4 };
+            let d = if dz > a.tol + 1e-9 { tip + clear[lb] + (dz - a.tol) } else { 0.4 };
             let d2 = (d * d) as f32;
             let below = la + 1 == lb;
             let reach = (if below { d.max(0.4) } else { d } + 0.01) as f32;   // a little more, for rounding
@@ -588,14 +602,14 @@ fn main() {
 
     // patch the first helix lift in a list of lines so it clears everything near the nozzle
     // (drop_moves: also drop wipe/travel moves before the lift, which belong to another chunk)
-    let patched = |src: &[&str], em: &St, hm: &HMap, drop_moves: bool| -> Vec<String> {
+    let patched = |src: &[&str], layer_z: f64, em: &St, hm: &HMap, drop_moves: bool| -> Vec<String> {
         let mut v = vec![];
         let mut done = false;
         for &l in src {
             let (k, p) = parse(l);
             if drop_moves && !done && matches!(k, K::Wipe | K::Travel) { continue; }
-            // the block's own clearance lift (max layer height + 3 mm), raised to what is printed now
-            if done && k == K::ZMove && p.z.is_some_and(|z| z > em.z + 1.0 && z < hm.top + 3.0) {
+            // the block's own clearance lift (height of its layer + 3 mm), raised to what is printed now
+            if done && k == K::ZMove && p.z.is_some_and(|z| z > layer_z + 1.0 && z < hm.top + 3.0) {
                 v.push(format!("G1 Z{:.3} F{}", hm.top + 3.0, p.f.unwrap_or(1200.0)));
                 continue;
             }
@@ -649,14 +663,14 @@ fn main() {
             let bb = &el[b];
             if bb.prev == last && last_ok {
                 for &l in &lines[bb.conn.0..bb.conn.1] { put!(l); }
-                let v = patched(&lines[bb.body.0..bb.body.1], &em, &hm, false);
+                let v = patched(&lines[bb.body.0..bb.body.1], bb.z, &em, &hm, false);
                 for l in &v { put!(l); }
                 kept += 1;
             } else {
                 emit_exit(last, &mut out, &mut em);
                 let need = 2.0 - em.r;
                 if need.abs() > 1e-5 { let s = format!("G1 E{:.5} F1800 ; gopt: retract for filament change", -need); put!(&s); }
-                let v = patched(&lines[bb.body.0..bb.body.1], &em, &hm, false);
+                let v = patched(&lines[bb.body.0..bb.body.1], bb.z, &em, &hm, false);
                 for l in &v { put!(l); }
                 synth += 1;
             }
@@ -741,7 +755,7 @@ fn main() {
         for &l in &lines[post..] { out.push_str(l); out.push('\n'); }
     } else {
         emit_exit(last, &mut out, &mut em);
-        let v = patched(&lines[post..], &em, &hm, true);
+        let v = patched(&lines[post..], em.z, &em, &hm, true);
         for l in &v { out.push_str(l); out.push('\n'); }
     }
     out.pop();

@@ -175,6 +175,9 @@ class Dev(unittest.TestCase):
         os.mkdir(os.path.join(folder, 'prints'))
         self.commit(folder, 'prints/x')
         self.assertIn('prints/x', self.run_dev('ci', 'change', code=1))
+        self.git(folder, 'rm', '-q', 'prints/x')
+        self.git(folder, 'commit', '-q', '-m', 'delete it: the first commit still has it')
+        self.assertIn('prints/x', self.run_dev('ci', 'change', code=1))
         self.assertEqual(self.on_github('change'), '')
 
     def test_clean_never_loses_work(self):

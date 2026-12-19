@@ -169,8 +169,9 @@ def publish(folder, branch):
     """Push the branch. True if GitHub did not have this commit yet."""
     if git(folder, 'status', '--porcelain'):
         raise Stop('there are uncommitted files: commit them first')
-    names = git(folder, 'diff', '--name-only', 'origin/main...HEAD').splitlines()
-    private = [n for n in names if n.startswith(PRIVATE)]
+    # each commit, not only the result: a file that a later commit deletes is still public
+    names = git(folder, 'log', '--name-only', '--format=', 'origin/main..HEAD').splitlines()
+    private = sorted({n for n in names if n.startswith(PRIVATE)})
     if private:
         raise Stop(f'private files must not go to the public repository: {", ".join(private)}')
     if os.path.exists(os.path.join(folder, 'tests', 'test_docs.py')):      # it also looks for private text, so run it before the push

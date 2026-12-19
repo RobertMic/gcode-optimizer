@@ -4,7 +4,7 @@ run-name: "tests: ${{ inputs.only || 'all' }} @ ${{ github.ref_name }}"
 
 on:
   push:
-    branches-ignore: [main]     # main only takes commits that already passed on their branch
+    branches-ignore: [main, 'job/**']     # main only takes commits that already passed; job/ is for ./dev job
   workflow_dispatch:
     inputs:
       only:

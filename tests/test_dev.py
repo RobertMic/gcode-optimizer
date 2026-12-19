@@ -40,7 +40,7 @@ class Dev(unittest.TestCase):
             text = f.read()
         with open(config, 'w') as f:
             f.write(text.replace(self.first, self.top))
-        self.runs, self.result, self.during, self.started = [], 'success', None, []
+        self.runs, self.result, self.during, self.started, self.jobs = [], 'success', None, [], []
         self.built = []
         for p in (mock.patch.dict(os.environ, ENV), mock.patch.multiple(dev, REPO=self.main, POLL=0, APPEAR=0, gh=self.gh, build=self.built.append), mock.patch('time.sleep')):
             p.start()
@@ -56,8 +56,22 @@ class Dev(unittest.TestCase):
         self.git(folder, 'commit', '-q', '-m', name)
         return self.git(folder, 'rev-parse', 'HEAD')
 
-    def gh(self, *args):
+    def gh(self, *args, limit=60):
         """The answers of GitHub. A run starts with `workflow run` only: here no push starts one."""
+        if args[:3] == ('workflow', 'run', 'job.yml'):
+            branch, inputs = args[4], dict(a.split('=', 1) for a in args[6::2])
+            self.jobs.append(inputs)
+            self.sent = self.git(self.github, 'ls-tree', '-r', '--name-only', branch).split()
+            self.runs.insert(0, {'databaseId': len(self.runs) + 1, 'headSha': '', 'status': 'completed', 'conclusion': self.result, 'displayTitle': f"job {inputs['id']}", 'headBranch': branch})
+            return f'https://example.com/runs/{len(self.runs)}'
+        if args[:2] == ('run', 'download'):
+            for m in json.loads(self.jobs[-1]['machines']):
+                os.mkdir(os.path.join(args[4], f'out-{m}'))
+                with open(os.path.join(args[4], f'out-{m}', 'job.json'), 'w') as f:
+                    json.dump({'exit': 0, 'seconds': 5}, f)
+            return ''
+        if args[0] == 'cache':
+            return ''
         if args[:2] == ('workflow', 'run'):
             branch, only = args[4], args[6].removeprefix('only=')
             self.started.append(only)
@@ -72,7 +86,7 @@ class Dev(unittest.TestCase):
             self.during, do = None, self.during
             do()
         run = next(r for r in self.runs if str(r['databaseId']) == args[2])
-        return json.dumps({'status': run['status'], 'conclusion': run['conclusion'], 'url': 'URL'})
+        return json.dumps({'status': run['status'], 'conclusion': run['conclusion'], 'url': 'URL', 'headBranch': run.get('headBranch', 'change')})
 
     def run_dev(self, *args, code=0):
         out = io.StringIO()
@@ -200,6 +214,46 @@ class Dev(unittest.TestCase):
         with contextlib.chdir(self.main):
             self.run_dev('merge', code=1)
         self.run_dev('clean', 'main', code=1)
+
+    def test_job(self):
+        """A job sends the last commit and clean copies, starts no test, and leaves nothing on GitHub."""
+        folder = self.new()
+        before = self.git(folder, 'rev-parse', 'HEAD')
+        model = os.path.join(helpers.ROOT, 'tests', 'samples', 'sign.3mf')
+        out = self.run_dev('job', 'change', '--machines', '2', '--send', model, '--', 'cat "$IN/1.3mf" > "$OUT/x"')
+        self.assertIn('out-1: exit 0, 5 s', out)
+        self.assertEqual(self.jobs[0]['command'], 'cat "$IN/1.3mf" > "$OUT/x"')
+        self.assertEqual(json.loads(self.jobs[0]['machines']), [0, 1])
+        self.assertEqual(self.sent, ['.gitignore', 'a', 'job/1.3mf', 'verifier/Cargo.toml'])
+        self.assertEqual(self.started, [])
+        self.assertTrue(os.path.exists(os.path.join(self.main, 'runs', 'jobs', self.jobs[0]['id'], 'out-0', 'job.json')))
+        self.assertEqual(self.git(self.github, 'branch', '--format=%(refname:short)'), 'main')
+        self.assertEqual((self.git(folder, 'rev-parse', 'HEAD'), self.git(folder, 'status', '--porcelain')), (before, ''))
+
+    def test_job_later_and_failed(self):
+        self.result = 'failure'
+        out = self.run_dev('job', '--no-wait', '--', 'python3', 'x.py', 'a b')      # no worktree: the main checkout
+        self.assertEqual(self.jobs[0]['command'], "python3 x.py 'a b'")
+        self.assertIn('--get 1', out)
+        self.assertTrue(self.on_github(f"job/{self.jobs[0]['id']}"))
+        self.assertIn('results:', self.run_dev('job', '--get', '1', code=1))
+        self.assertFalse(self.on_github(f"job/{self.jobs[0]['id']}"))
+
+    def test_job_sends_nothing_private(self):
+        secret = os.path.join(self.top, 'secret.enc')
+        with open(secret, 'wb') as f:
+            f.write(b'plain text')
+        for args in (['--', 'cat projects/x.3mf'], ['--', 'cat ./runs/x'], ['--', f'ls {os.path.expanduser("~")}/x'], ['--send', secret, '--', 'true'],
+                     ['--send', __file__, '--', 'true'], ['--send', secret, '--', 'cat secret.enc']):
+            self.run_dev('job', *args, code=1)
+        self.assertEqual((self.jobs, self.git(self.github, 'branch', '--format=%(refname:short)')), ([], 'main'))
+        with open(secret, 'wb') as f:
+            f.write(b'Salted__12345678')
+        self.run_dev('job', '--send', secret, '--', 'true')
+        self.assertIn('job/1.enc', self.sent)
+        for args in ([], ['--get', '1', '--', 'true']):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.run_dev('job', *args)
 
     def test_list(self):
         self.assertIn('no worktrees', self.run_dev('list'))

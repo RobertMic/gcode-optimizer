@@ -13,8 +13,17 @@ usage: ./dev new NAME             a worktree and branch from the latest main, wi
               --keep                  do not clean
        ./dev clean NAME           remove a merged worktree and its branch, here and on GitHub
        ./dev update               bring the main checkout to the latest main and build it
+       ./dev job [NAME] -- COMMAND  run a command on GitHub's machines, with the last commit, and get its results. Not a
+                                  test. Without NAME and outside a worktree it uses the main checkout. Everything is public
+              --send FILE ...         models (.3mf, .stl) without their names and texts, or encrypted files (.enc)
+              --machines N            the same command on N machines (1); each gets its number, $MACHINE
+              --minutes N             stop it after this time (60, at most 350)
+              --no-wait               only start it
+       ./dev job --get RUN        wait for a job that is started, get its results and remove its branch
 
 NAME is a branch or the folder of its worktree. Without it, the command uses the worktree you are in.
+COMMAND reads $IN/1.3mf, $IN/2.stl ... (the files of --send, in their order) and writes its results to $OUT. They go to
+runs/jobs/ID/out-MACHINE in the main checkout, with log.txt. Write a command with a variable or a pipe as one text: '...'.
 It never removes work that is not in main, and it never goes around a rule of GitHub. Exit 1: it stopped; the last line
 says why. Exit 2: wrong options.
 """
@@ -25,10 +34,11 @@ if sys.version_info < (3, 11):      # macOS's own python3 is older
     if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
         os.execv(new, [new] + sys.argv)
     sys.exit('needs Python 3.11 or newer')
-import argparse, json, os, re, shutil, subprocess, sys, time
+import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 
 REPO = os.path.dirname(os.path.realpath(__file__))      # any worktree of the project
 WORKFLOW = 'tests.yml'
+JOB = 'job.yml'
 POLL = 15           # seconds between two looks at a run
 APPEAR = 60         # seconds that a run may need to show up after a push
 PRIVATE = ('projects/', 'prints/', 'runs/')
@@ -44,11 +54,11 @@ def say(text):
     print(text, flush=True)
 
 
-def call(cmd, cwd, tries=1, limit=None):
+def call(cmd, cwd, tries=1, limit=None, env=None):
     """The result of a command. Only a network fault is tried again."""
     for left in reversed(range(tries)):
         try:
-            r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limit)
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=limit, env=env and {**os.environ, **env})
         except subprocess.TimeoutExpired:
             r = subprocess.CompletedProcess(cmd, 1, '', f'{" ".join(cmd[:2])}: connection timed out')
         except FileNotFoundError:
@@ -76,8 +86,8 @@ def remote(cwd, *args):
     return call(['git', *args], cwd, tries=3, limit=90)
 
 
-def gh(*args):
-    return done(call(['gh', *args], main_checkout(), tries=5, limit=60))
+def gh(*args, limit=60):
+    return done(call(['gh', *args], main_checkout(), tries=5, limit=limit))
 
 
 # --- worktrees
@@ -165,10 +175,8 @@ def full(run):
     return run['displayTitle'].startswith('tests: all @')
 
 
-def publish(folder, branch):
-    """Push the branch. True if GitHub did not have this commit yet."""
-    if git(folder, 'status', '--porcelain'):
-        raise Stop('there are uncommitted files: commit them first')
+def check(folder):
+    """Stop if the commits have something that must not be public."""
     # each commit, not only the result: a file that a later commit deletes is still public
     names = git(folder, 'log', '--name-only', '--format=', 'origin/main..HEAD').splitlines()
     private = sorted({n for n in names if n.startswith(PRIVATE)})
@@ -178,6 +186,13 @@ def publish(folder, branch):
         r = call([sys.executable, '-B', 'test_docs.py'], os.path.join(folder, 'tests'))
         if r.returncode:
             raise Stop(f'{r.stderr.strip()}\ntests/test_docs.py failed: nothing is pushed')
+
+
+def publish(folder, branch):
+    """Push the branch. True if GitHub did not have this commit yet."""
+    if git(folder, 'status', '--porcelain'):
+        raise Stop('there are uncommitted files: commit them first')
+    check(folder)
     head = git(folder, 'rev-parse', 'HEAD')
     if call(['git', 'rev-parse', f'origin/{branch}'], folder).stdout.strip() == head:
         return False
@@ -187,7 +202,10 @@ def publish(folder, branch):
 
 
 def start(branch, only='all'):
-    out = gh('workflow', 'run', WORKFLOW, '--ref', branch, '-f', f'only={only}')
+    return number(gh('workflow', 'run', WORKFLOW, '--ref', branch, '-f', f'only={only}'), branch)
+
+
+def number(out, branch):
     found = re.search(r'/runs/(\d+)', out)
     if not found:
         raise Stop(f'started, but gh did not name the run: gh run list --branch {branch}')
@@ -200,19 +218,24 @@ def find(branch, sha):
     return next((r['databaseId'] for r in runs if full(r) and r['conclusion'] != 'cancelled'), None)
 
 
-def wait(run):
-    """Stop unless the run passes."""
+def watch(run):
+    """The finished run, and the seconds waited or None."""
     t, told = time.time(), False
     while True:
-        r = json.loads(gh('run', 'view', str(run), '--json', 'status,conclusion,url'))
+        r = json.loads(gh('run', 'view', str(run), '--json', 'status,conclusion,url,headBranch'))
         if r['status'] == 'completed':
-            break
+            return r, time.time() - t if told else None
         if not told:
             say(f"waiting for {r['url']}")
             told = True
         time.sleep(POLL)
+
+
+def wait(run):
+    """Stop unless the run passes."""
+    r, waited = watch(run)
     if r['conclusion'] == 'success':
-        say(f'the tests passed ({time.time() - t:.0f} s waited)' if told else 'the tests passed before')
+        say('the tests passed before' if waited is None else f'the tests passed ({waited:.0f} s waited)')
         return
     if r['conclusion'] != 'cancelled':
         try:
@@ -234,6 +257,93 @@ def ci(folder, branch, only=None, again=False):
         time.sleep(5)
         run = find(branch, sha)
     wait(run or start(branch))
+
+
+# --- one command on GitHub, no test
+
+def pack(files, folder):
+    """Copies that may be public, with numbers as names."""
+    names = []
+    for i, f in enumerate(files, 1):
+        kind = os.path.splitext(f)[1].lower()
+        names.append(f'{i}{kind}')
+        if not os.path.isfile(f):
+            raise Stop(f'no file {f}')
+        if kind == '.enc':
+            with open(f, 'rb') as e:
+                if e.read(8) != b'Salted__':
+                    raise Stop(f'{f} is not encrypted with openssl enc: docs/CI.md')
+            shutil.copyfile(f, os.path.join(folder, names[-1]))
+            continue
+        r = call([sys.executable, '-B', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts', 'anonymize.py'), f, os.path.join(folder, names[-1])], folder)
+        if r.returncode:
+            raise Stop(f'{f} is {r.stderr.strip()}\nnothing is sent. To encrypt it: docs/CI.md')
+    return names
+
+
+def job(folder, command, send=(), machines=1, minutes=60, get=True):
+    line = command[0] if len(command) == 1 else shlex.join(command)
+    if re.search(r'(^|[\s\'"=:(]|\./)(%s)' % '|'.join(PRIVATE), line) or os.path.expanduser('~') in line:
+        raise Stop('the command is public and names a private folder. Send files with --send, and use $IN and $OUT')
+    for f in send:
+        if os.path.basename(f) in line:
+            raise Stop(f'the command names {os.path.basename(f)}. On GitHub that file is $IN/{send.index(f) + 1}{os.path.splitext(f)[1].lower()}')
+    done(remote(folder, 'fetch', '--prune', 'origin'))
+    check(folder)
+    left = git(folder, 'status', '--porcelain').splitlines()
+    if left:
+        say(f'not sent, as it is not committed: {", ".join(l.strip().split(" ", 1)[1].strip() for l in left[:5])}')
+    name = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
+    branch, sha = f'job/{name}', git(folder, 'rev-parse', 'HEAD')
+    with tempfile.TemporaryDirectory() as d:
+        os.mkdir(os.path.join(d, 'in'))
+        names = pack(send, os.path.join(d, 'in'))
+        if names:       # a commit that only the branch of the job has; the worktree does not change
+            index = {'GIT_INDEX_FILE': os.path.join(d, 'index')}
+            do = lambda *a: done(call(['git', *a], folder, env=index))
+            do('read-tree', 'HEAD')
+            for n in names:
+                do('update-index', '--add', '--cacheinfo', f"100644,{do('hash-object', '-w', '--no-filters', os.path.join(d, 'in', n))},job/{n}")
+            sha = do('commit-tree', do('write-tree'), '-p', 'HEAD', '-m', 'Files of a job')
+    done(remote(folder, 'push', 'origin', f'{sha}:refs/heads/{branch}'))
+    try:
+        run = number(gh('workflow', 'run', JOB, '--ref', branch, '-f', f'id={name}', '-f', f'command={line}',
+                        '-f', f'machines={json.dumps(list(range(machines)))}', '-f', f'minutes={minutes}'), branch)
+    except Stop:
+        remote(folder, 'push', 'origin', f':refs/heads/{branch}')
+        raise
+    say(f'started job {name}. If you stop this command, the job continues: ./dev job --get {run}')
+    if get:
+        results(run)
+
+
+def results(run):
+    r, _ = watch(run)
+    branch = r['headBranch']
+    if not re.fullmatch(r'job/[\d-]+', branch):
+        raise Stop(f'run {run} is not a job')
+    main = main_checkout()
+    folder = os.path.join(main, 'runs', 'jobs', branch.removeprefix('job/'))
+    if done(remote(main, 'ls-remote', '--heads', 'origin', branch)):
+        done(remote(main, 'push', 'origin', f':refs/heads/{branch}'))
+        gh('cache', 'delete', '--all', '--succeed-on-no-caches', '--ref', f'refs/heads/{branch}')      # nothing else can use them
+    if not os.path.isdir(folder):
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                gh('run', 'download', str(run), '-D', d, limit=900)
+            except Stop as e:
+                raise Stop(f"the job ended with \"{r['conclusion']}\", and its results did not come: {e}\n{r['url']}")
+            shutil.copytree(d, folder)
+    for m in sorted(os.listdir(folder), key=lambda m: (len(m), m)):
+        try:
+            with open(os.path.join(folder, m, 'job.json')) as f:
+                j = json.load(f)
+            say(f"{m}: exit {j['exit']}, {j['seconds']} s")
+        except FileNotFoundError:
+            say(f'{m}: the command did not end')
+    say(f'results: {folder}')
+    if r['conclusion'] != 'success':
+        raise Stop(f"the job ended with \"{r['conclusion']}\": {r['url']}")
 
 
 # --- merge and clean
@@ -317,7 +427,7 @@ def clean(folder, branch):
 def main():
     p = argparse.ArgumentParser(prog='./dev', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
     sub = p.add_subparsers(dest='do', required=True, metavar='', help=argparse.SUPPRESS)
-    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update'):
+    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update', 'job'):
         s = sub.add_parser(name)
         if name not in ('list', 'update'):
             s.add_argument('name', metavar='NAME', nargs=None if name in ('new', 'clean') else '?')
@@ -326,10 +436,21 @@ def main():
             s.add_argument('--again', action='store_true')
         if name == 'merge':
             s.add_argument('--keep', action='store_true')
+        if name == 'job':
+            s.add_argument('--send', nargs='+', default=[], metavar='FILE')
+            s.add_argument('--machines', type=int, default=1, choices=range(1, 101), metavar='N')
+            s.add_argument('--minutes', type=int, default=60, choices=range(1, 351), metavar='N')
+            s.add_argument('--no-wait', action='store_true')
+            s.add_argument('--get', type=int, metavar='RUN')
     if not sys.argv[1:]:
         p.print_help()
         return 2
-    a = p.parse_args()
+    args, command = sys.argv[1:], []
+    if args[0] == 'job' and '--' in args:
+        args, command = args[:args.index('--')], args[args.index('--') + 1:]
+    a = p.parse_args(args)
+    if a.do == 'job' and bool(a.get) == bool(command):
+        p.error('job needs -- COMMAND or --get RUN')
     try:
         if a.do == 'new':
             new(a.name)
@@ -348,6 +469,11 @@ def main():
             merge(*pick(a.name), a.keep)
         elif a.do == 'clean':
             clean(*pick(a.name))
+        elif a.do == 'job' and a.get:
+            results(a.get)
+        elif a.do == 'job':
+            folder = pick(a.name)[0] if a.name or any(inside(t[0]) for t in trees()[1:]) else main_checkout()
+            job(folder, command, a.send, a.machines, a.minutes, not a.no_wait)
     except Stop as e:
         print(f'stopped: {e}', file=sys.stderr)
         return 1

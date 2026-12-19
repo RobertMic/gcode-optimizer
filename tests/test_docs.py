@@ -47,6 +47,11 @@ class Docs(unittest.TestCase):
                 before = re.findall(r'(.*)\n@unittest\.skipUnless\(helpers\.BAMBU,', f.read())
             self.assertEqual(set(before) - {'@helpers.ci_only'}, set(), path)
 
+    def test_jobs_by_hand_use_the_same_slicer(self):
+        slicer = [re.findall(r'^  (BAMBU_\w+): (\S+)', read('.github', 'workflows', f), re.M) for f in ('tests.yml', 'job.yml')]
+        self.assertEqual(len(slicer[0]), 3)
+        self.assertEqual(*slicer)
+
     def test_each_slicing_class_has_a_job(self):
         """The full run is split into jobs: a class that no job runs would be left out without an error."""
         runner, workflow = read('tests', 'run.py'), read('.github', 'workflows', 'tests.yml')

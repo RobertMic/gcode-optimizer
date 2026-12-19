@@ -183,6 +183,7 @@ scripts/
   autoprint.py   model (.3mf/.stl) → best checked settings → ready-to-print file + report
   config.py      reads config.toml: what you own, what is loaded, default sliders; records swaps
   swaps.py       which parts to swap for a better print, and the question to ask
+  anonymize.py   a copy of a model without names and texts, for ./dev job
   printer.py     what is loaded in the printer (one status request over the local network; read-only)
   filaments.py   presets per hot end, colours → slots, merging colours that share a slot
   tradeoff.py    the speed/quality/strength sliders: settings, scores, search
@@ -197,7 +198,7 @@ scripts/
   algorithms.py  the algorithms that can make a print faster, each with a name and a version
   compare.py     which of them help a print: each alone, then together; writes a record
   sweep.py, polysonic.py, calibrate.py   used for the experiments above
-dev              ./dev new, ci, merge, clean: the worktree of a change to this tool, from start to merge
+dev              ./dev new, ci, merge, clean: the worktree of a change to this tool, from start to merge; ./dev job: a command on GitHub
 tests/           python3 tests/run.py --quick; GitHub runs models in tests/samples/ through the whole tool (docs/CI.md)
 config.toml      your inventory, what is on the printer, and default priorities
 runs/            every slice and optimised file from the experiments

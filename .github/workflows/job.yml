@@ -1,0 +1,84 @@
+# One command on GitHub's machines, started by hand with ./dev job. It is not a test, and `gate` does not know it: docs/CI.md.
+# The log, the command and the results are public.
+name: job
+run-name: "job ${{ inputs.id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        type: string
+        required: true
+      command:
+        description: 'a line for bash. It reads $IN, writes to $OUT, and $MACHINE is its number, from 0 to $MACHINES - 1'
+        type: string
+        required: true
+      machines:
+        description: 'JSON list of numbers: [0,1,2]'
+        type: string
+        default: '[0]'
+      minutes:
+        type: string
+        default: '60'
+
+permissions:
+  contents: read
+
+env:
+  BAMBU_VERSION: v02.08.02.61   # keep equal to tests.yml
+  BAMBU_IMAGE: BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage
+  BAMBU_SHA256: d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd
+
+jobs:
+  run:
+    name: machine ${{ matrix.machine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ fromJson(inputs.minutes) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6       # 20 jobs can run at the same time, and a run of the tests needs 14
+      matrix:
+        machine: ${{ fromJson(inputs.machines) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+      - uses: ./.github/actions/setup-slicer
+        with:
+          version: ${{ env.BAMBU_VERSION }}
+          image: ${{ env.BAMBU_IMAGE }}
+          sha256: ${{ env.BAMBU_SHA256 }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            verifier/target/release/gbench
+            verifier/target/release/gopt
+          key: verifier-bins-${{ runner.os }}-${{ hashFiles('verifier/Cargo.toml', 'verifier/Cargo.lock', 'verifier/src/**') }}
+      - name: Build gbench and gopt
+        run: |
+          if [ ! -x verifier/target/release/gbench ] || [ ! -x verifier/target/release/gopt ]; then
+            cargo build --release --manifest-path verifier/Cargo.toml
+          fi
+      - name: Run the command
+        env:
+          COMMAND: ${{ inputs.command }}      # not in the script below: there, bash would run parts of it too early
+          MACHINE: ${{ matrix.machine }}
+          MACHINES: ${{ strategy.job-total }}
+          JOB_KEY: ${{ contains(inputs.command, '.github/sealed-job.sh') && secrets.JOB_KEY || '' }}    # only for encrypted files
+        run: |
+          export IN="$PWD/job" OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          set -o pipefail; code=0
+          xvfb-run -a bash -o pipefail -c "$COMMAND" 2>&1 | tee "$OUT/log.txt" || code=$?
+          echo "{\"exit\": $code, \"seconds\": $SECONDS}" > "$OUT/job.json"
+          exit "$code"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: out-${{ matrix.machine }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+          retention-days: 7

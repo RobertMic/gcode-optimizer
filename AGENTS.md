@@ -14,6 +14,7 @@ Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
   date and passed CI. `./dev` does the steps (new, ci, merge, clean); see the develop skill.
 - `python3 tests/run.py --quick` runs the cheap tests here. Everything that slices makes this Mac sluggish, so it runs on
   GitHub only, for each pushed branch (docs/CI.md). Never use the override flag unless the user says so.
+- Expensive computations also run on GitHub: `./dev job -- COMMAND` (docs/CI.md). Send only what may be public.
 - This code is in a public GitHub repository. Never commit personal or private information without encryption.
   Examples: names, addresses, access codes, serial numbers, and all files in `projects/`, `prints/` and `runs/`.
   Read each new file and each diff before you commit.

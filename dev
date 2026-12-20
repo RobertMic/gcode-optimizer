@@ -21,13 +21,23 @@ usage: ./dev new NAME             a worktree and branch from the latest main, re
               --minutes N             stop it after this time (60, at most 350)
               --no-wait               only start it
        ./dev job --get RUN        wait for a job that is started, get its results and remove its branch
+       ./dev examine [NAME] FILE  what is fast, good, strong and risky in this version of a model: one slice of it, on GitHub, with
+                                  scripts/examine.py. FILE is a model (.3mf, .stl), or a slice with --private. Everything is public
+              --accurate              also the heat, the shrinkage and the pressure, and a page to look at
+              --private               as for a job. For a model that other people must not see
+              --here                  on this computer. Nothing is sent, but the computer becomes slow
+              --ref OLD               then say what changed since an older examination: its folder
+              --plate N               the plate of the project (1)
+              --minutes N             stop it after this time (60, at most 350)
+              --no-wait               only start it
+              -- OPTIONS              options for autoprint.py: -- --want strength --filament "Bambu ABS"
        ./dev key                  say if the key for --private is in the keychain and on GitHub. It never shows the key
               --new                   make it, if there is none
               --replace               make a new one, as the old one leaked or is lost. Ask the user first
 
 NAME is a branch or the folder of its worktree. Without it, the command uses the worktree you are in.
 COMMAND reads $IN/1.3mf, $IN/2.stl ... (the files of --send, in their order) and writes its results to $OUT. They go to
-runs/jobs/ID/out-MACHINE in the main checkout, with log.txt. With --private, all types of files can go. Write a command with a variable or a pipe as one text: '...'.
+runs/jobs/ID/out-MACHINE in the main checkout, with log.txt (examine --here: runs/examinations/ID). With --private, all types of files can go. Write a command with a variable or a pipe as one text: '...'.
 It never removes work that is not in main, and it never goes around a rule of GitHub. Exit 1: it stopped; the last line
 says why. Exit 2: wrong options.
 """
@@ -43,6 +53,7 @@ import argparse, json, os, re, secrets, shlex, shutil, subprocess, sys, tarfile,
 REPO = os.path.dirname(os.path.realpath(__file__))      # any worktree of the project
 WORKFLOW = 'tests.yml'
 JOB = 'job.yml'
+EXAMINATION = 'examination.md'       # as in scripts/examine.py
 POLL = 15           # seconds between two looks at a run
 APPEAR = 60         # seconds that a run may need to show up after a push
 SEALED = '.github/sealed-job.sh'
@@ -343,6 +354,13 @@ def unseal(folder):
 
 # --- one command on GitHub, no test
 
+def is_slice(path):
+    """G-code without a model: nothing can clean it."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts'))
+    import examine as e
+    return e.is_slice(path)
+
+
 def pack(files, folder):
     """Copies that may be public, with numbers as names."""
     names = []
@@ -351,6 +369,8 @@ def pack(files, folder):
         names.append(f'{i}{kind}')
         if not os.path.isfile(f):
             raise Stop(f'no file {f}')
+        if is_slice(f):
+            raise Stop(f'{f} is sliced, and G-code cannot be cleaned. Send the project, or use --private')
         if kind == '.enc':
             with open(f, 'rb') as e:
                 if e.read(8) != b'Salted__':
@@ -363,7 +383,7 @@ def pack(files, folder):
     return names
 
 
-def job(folder, command, send=(), machines=1, minutes=60, get=True, private=False):
+def job(folder, command, send=(), machines=1, minutes=60, get=True, private=False, ref=None):
     line = command[0] if len(command) == 1 else shlex.join(command)
     if re.search(r'(^|[\s\'"=:(]|\./)(%s)' % '|'.join(PRIVATE), line) or os.path.expanduser('~') in line:
         raise Stop('the command names a private folder, which GitHub does not have. Send files with --send, and use $IN and $OUT')
@@ -403,10 +423,34 @@ def job(folder, command, send=(), machines=1, minutes=60, get=True, private=Fals
         raise
     say(f'started job {name}. If you stop this command, the job continues: ./dev job --get {run}')
     if get:
-        results(run)
+        results(run, ref)
 
 
-def results(run):
+def examine(folder, a, options):
+    for f in [a.file] + [a.ref] * bool(a.ref):      # before anything is sent
+        if not os.path.exists(f):
+            raise Stop(f'no file {f}')
+    script = os.path.join('scripts', 'examine.py')
+    rest = ['--accurate'] * a.accurate + (['--plate', str(a.plate)] if a.plate != 1 else [])
+    if not a.here:
+        line = shlex.join([*rest, *(['--', *options] if options else [])])
+        job(folder, [f'python3 {script} "$IN/1{os.path.splitext(a.file)[1].lower()}" --out "$OUT" {line}'.strip()], [a.file], 1, a.minutes, not a.no_wait, a.private, a.ref)
+        return 0
+    out = os.path.join(main_checkout(), 'runs', 'examinations', time.strftime('%Y%m%d-%H%M%S', time.gmtime()))
+    low = ['taskpolicy', '-b'] if shutil.which('taskpolicy') else []        # leave the fast cores to the user
+    code = subprocess.run([*low, sys.executable, os.path.join(folder, script), a.file, '--out', out, '--here', *rest, *(['--', *options] if options else [])]).returncode
+    if a.ref:
+        changes(a.ref, out)
+    say(f'results: {out}')
+    return code
+
+
+def changes(old, new):
+    r = call([sys.executable, '-B', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts', 'examine.py'), '--compare', old, new], REPO)
+    say(f'Changes since {old}:\n{(r.stdout or r.stderr).strip()}')
+
+
+def results(run, ref=None):
     r, _ = watch(run)
     branch = r['headBranch']
     if not re.fullmatch(r'job/[\d-]+', branch):
@@ -433,6 +477,11 @@ def results(run):
             say(f"{m}: exit {j['exit']}, {j['seconds']} s")
         except FileNotFoundError:
             say(f'{m}: the command did not end')
+        if os.path.exists(os.path.join(folder, m, EXAMINATION)):
+            with open(os.path.join(folder, m, EXAMINATION)) as f:
+                say(f.read())
+            if ref:
+                changes(ref, os.path.join(folder, m))
     say(f'results: {folder}')
     if shut:
         raise Stop(f'the key in the keychain does not open result.enc of {", ".join(shut)}')
@@ -521,7 +570,7 @@ def clean(folder, branch):
 def main():
     p = argparse.ArgumentParser(prog='./dev', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
     sub = p.add_subparsers(dest='do', required=True, metavar='', help=argparse.SUPPRESS)
-    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update', 'job', 'key'):
+    for name in ('new', 'list', 'setup', 'test', 'ci', 'merge', 'clean', 'update', 'job', 'examine', 'key'):
         s = sub.add_parser(name)
         if name not in ('list', 'update', 'key'):
             s.add_argument('name', metavar='NAME', nargs=None if name in ('new', 'clean') else '?')
@@ -537,6 +586,13 @@ def main():
             s.add_argument('--minutes', type=int, default=60, choices=range(1, 351), metavar='N')
             s.add_argument('--no-wait', action='store_true')
             s.add_argument('--get', type=int, metavar='RUN')
+        if name == 'examine':
+            s.add_argument('file', metavar='FILE')
+            for o in ('--accurate', '--private', '--here', '--no-wait'):
+                s.add_argument(o, action='store_true')
+            s.add_argument('--ref', metavar='OLD')
+            s.add_argument('--plate', type=int, default=1, metavar='N')
+            s.add_argument('--minutes', type=int, default=60, choices=range(1, 351), metavar='N')
         if name == 'key':
             g = s.add_mutually_exclusive_group()
             g.add_argument('--new', action='store_true')
@@ -545,7 +601,7 @@ def main():
         p.print_help()
         return 2
     args, command = sys.argv[1:], []
-    if args[0] == 'job' and '--' in args:
+    if args[0] in ('job', 'examine') and '--' in args:
         args, command = args[:args.index('--')], args[args.index('--') + 1:]
     a = p.parse_args(args)
     if a.do == 'job' and bool(a.get) == bool(command):
@@ -572,8 +628,10 @@ def main():
             clean(*pick(a.name))
         elif a.do == 'job' and a.get:
             results(a.get)
-        elif a.do == 'job':
+        elif a.do in ('job', 'examine'):
             folder = pick(a.name)[0] if a.name or any(inside(t[0]) for t in trees()[1:]) else main_checkout()
+            if a.do == 'examine':
+                return examine(folder, a, command)
             job(folder, command, a.send, a.machines, a.minutes, not a.no_wait, a.private)
         elif a.do == 'key':
             if a.new or a.replace:

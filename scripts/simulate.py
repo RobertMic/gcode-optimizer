@@ -14,7 +14,8 @@ heat only. The movement of the plastic (shrinkage, gravity, force of the nozzle)
 slider for layers and time, and a list of the risks that goes to each place. It needs no internet. It contains the form of the model.
 
 The accurate mode runs in CI. A person must ask for it with --here to run it on this computer, where it uses 2 cores at most.
-Never run a private model in the public CI. Each real run time goes to runs/simulator/times.jsonl and makes the next estimates better.
+The CI is public: send a
+private model with ./dev examine --private. Each real run time goes to runs/simulator/times.jsonl and makes the next estimates better.
 
 Exit: 0 done, 1 a hard check failed, 2 it could not start or it stopped at the limit.
 """

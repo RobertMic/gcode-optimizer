@@ -1,5 +1,5 @@
 """./dev with real git repositories in a temporary folder and a pretend GitHub. No network, no Rust."""
-import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, subprocess, tempfile, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, subprocess, tempfile, unittest, zipfile
 from unittest import mock
 import helpers
 
@@ -43,7 +43,7 @@ class Dev(unittest.TestCase):
         with open(config, 'w') as f:
             f.write(text.replace(self.first, self.top))
         self.runs, self.result, self.during, self.started, self.jobs = [], 'success', None, [], []
-        self.built, self.secret = [], None
+        self.built, self.secret, self.files = [], None, {}
         for p in (mock.patch.dict(os.environ, ENV), mock.patch.multiple(dev, REPO=self.main, POLL=0, APPEAR=0, gh=self.gh, setup=self.built.append), mock.patch('time.sleep')):
             p.start()
             self.addCleanup(p.stop)
@@ -73,6 +73,9 @@ class Dev(unittest.TestCase):
                 os.mkdir(os.path.join(args[4], f'out-{m}'))
                 with open(os.path.join(args[4], f'out-{m}', 'job.json'), 'w') as f:
                     json.dump({'exit': 0, 'seconds': 5}, f)
+                for n, text in self.files.items():
+                    with open(os.path.join(args[4], f'out-{m}', n), 'w') as f:
+                        f.write(text)
                 if self.jobs[-1]['command'] == dev.SEALED:
                     self.run_sealed(os.path.join(args[4], f'out-{m}'), str(m))
             return ''
@@ -324,6 +327,36 @@ class Dev(unittest.TestCase):
         for args in ([], ['--get', '1', '--', 'true']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.run_dev('job', *args)
+
+    def test_examine(self):
+        """It sends one model, shows the report of the job, also after a failed check, and says what changed."""
+        self.new()
+        model = os.path.join(helpers.ROOT, 'tests', 'samples', 'cup.stl')
+        report = {'made_from': 'model', 'mode': 'fast', 'checks': {'failed': {}}, 'speed': {'seconds': 60}, 'setup': {}}
+        old = os.path.join(self.top, 'old.json')
+        with open(old, 'w') as f:
+            json.dump(report, f)
+        self.files = {'examination.md': 'the report', 'examination.json': json.dumps({**report, 'speed': {'seconds': 90}})}
+        self.result = 'failure'
+        out = self.run_dev('examine', 'change', model, '--accurate', '--ref', old, '--', '--filament', 'Bambu ABS', code=1)
+        self.assertEqual(self.jobs[0]['command'], """python3 scripts/examine.py "$IN/1.stl" --out "$OUT" --accurate -- --filament 'Bambu ABS'""")
+        self.assertIn('job/1.stl', self.sent)
+        self.assertIn('the report', out)
+        self.assertIn('time: 1m00s -> 1m30s (+50%)', out)
+
+    def test_examine_sends_no_gcode(self):
+        """G-code cannot be cleaned, so it goes only with --private. A file that is missing stops it before anything is sent."""
+        sliced = os.path.join(self.top, 'a.gcode.3mf')
+        with zipfile.ZipFile(sliced, 'w') as z:
+            z.writestr('Metadata/plate_1.gcode', 'G1')
+        self.assertIn('--private', self.run_dev('examine', sliced, code=1))
+        self.assertIn('--private', self.run_dev('job', '--send', sliced, '--', 'true', code=1))
+        self.run_dev('examine', os.path.join(helpers.ROOT, 'tests', 'samples', 'cup.stl'), '--ref', 'nothing', code=1)
+        self.assertEqual(self.jobs, [])
+        self.keychain()
+        self.run_dev('key', '--new')
+        self.run_dev('examine', '--private', '--no-wait', sliced)
+        self.assertEqual((self.jobs[0]['command'], [f for f in self.sent if f.startswith('job/')]), ('.github/sealed-job.sh', ['job/1.enc']))
 
     def test_key(self):
         """The key goes to the keychain and to GitHub, and is never shown."""

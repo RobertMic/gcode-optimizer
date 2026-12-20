@@ -1,5 +1,6 @@
 //! Settings embedded in slicer G-code, and the machine/filament limits derived from them.
 
+use crate::printers::{self, Printer};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -109,9 +110,16 @@ pub struct Limits {
     pub space: Space,
     /// Display colours per filament, "#RRGGBB".
     pub colors: Vec<String>,
+    /// Name of the printer, as in `printers/`.
+    #[serde(default = "usual")]
+    pub printer: String,
 }
 
-/// The printer's free space (mm). The defaults are Bambu Studio's values for the X1 Carbon.
+fn usual() -> String {
+    printers::first().name.clone()
+}
+
+/// The printer's free space (mm). The defaults are the values of the default printer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Space {
@@ -130,20 +138,24 @@ pub struct Space {
 
 impl Default for Space {
     fn default() -> Self {
-        Space {
-            size: [256.0, 256.0, 250.0],
-            excluded: [0.0, 0.0, 18.0, 28.0],
-            rod_height: 34.0,
-            rod_distance: 33.0,
-            lid_height: 90.0,
-            support_gap: 0.2,
-        }
+        Space::of(printers::first())
     }
 }
 
 impl Space {
-    fn from_config(c: &EmbeddedConfig) -> Space {
-        let d = Space::default();
+    fn of(p: &Printer) -> Space {
+        let s = &p.space;
+        Space {
+            size: s.size,
+            excluded: s.excluded,
+            rod_height: s.rod_height,
+            rod_distance: s.rod_distance,
+            lid_height: s.lid_height,
+            support_gap: 0.2,
+        }
+    }
+
+    fn from_config(c: &EmbeddedConfig, d: Space) -> Space {
         let f = |k: &str, d: f64| c.num(k).unwrap_or(d);
         // "0x0,18x0,18x28,0x28": the box around the points
         let points = |k: &str| -> Option<[f64; 4]> {
@@ -172,34 +184,46 @@ impl Space {
 }
 
 impl Limits {
-    /// Bambu Lab X1 Carbon, 0.2 mm nozzle, Bambu PLA Basic (values from Bambu Studio 2.8 profiles).
-    pub fn x1c_02() -> Self {
+    /// This printer with this nozzle (mm) and Bambu PLA Basic.
+    pub fn of(p: &Printer, nozzle: f64) -> Self {
+        let (m, [min_layer_height, max_layer_height]) = (&p.motion, p.hotend(nozzle).layer_height);
         Limits {
-            max_speed: [500.0, 500.0, 20.0, 30.0],
-            max_accel: [20000.0, 20000.0, 500.0, 5000.0],
-            max_accel_extruding: 20000.0,
-            max_accel_retracting: 5000.0,
-            max_accel_travel: 9000.0,
-            max_jerk: [9.0, 9.0, 3.0, 2.5],
-            filament_diameter: vec![1.75],
+            max_speed: m.speed,
+            max_accel: m.acceleration,
+            max_accel_extruding: m.extruding,
+            max_accel_retracting: m.retracting,
+            max_accel_travel: m.travel,
+            max_jerk: m.jerk,
+            filament_diameter: vec![p.filament.diameter],
             max_volumetric: vec![2.0],
             nozzle_temp_low: vec![190.0],
             nozzle_temp_high: vec![240.0],
-            load_time: 29.0,
-            unload_time: 28.0,
+            load_time: p.filament.load,
+            unload_time: p.filament.unload,
             min_layer_time: vec![4.0],
-            nozzle_diameter: 0.2,
-            nozzle_height: 4.2,
-            head_radius: 68.0,
-            min_layer_height: 0.04,
-            max_layer_height: 0.14,
-            space: Space::default(),
+            nozzle_diameter: nozzle,
+            nozzle_height: p.space.nozzle_height,
+            head_radius: p.space.head_radius,
+            min_layer_height,
+            max_layer_height,
+            space: Space::of(p),
+            printer: p.name.clone(),
             colors: vec!["#F7F7F5".into(), "#171717".into(), "#D8292F".into(), "#777C80".into()],
         }
     }
 
-    pub fn from_config(c: &EmbeddedConfig) -> Self {
-        let mut l = Self::x1c_02();
+    /// The data of its printer. `find` was successful when these limits were made.
+    pub fn printer(&self) -> &'static Printer {
+        printers::find(&self.printer).expect("a known printer")
+    }
+
+    /// The limits in the settings of a G-code file. An error if we have no data for its printer.
+    pub fn from_config(c: &EmbeddedConfig) -> Result<Self, String> {
+        let p = match c.strs("printer_model").first().map(|s| s.trim().trim_matches('"')) {
+            Some(name) if !name.is_empty() => printers::find(name)?,
+            _ => printers::first(),
+        };
+        let mut l = Self::of(p, c.num("nozzle_diameter").unwrap_or(0.2));
         let f = |k: &str, d: f64| c.num(k).unwrap_or(d);
         l.max_speed = [
             f("machine_max_speed_x", l.max_speed[0]),
@@ -235,17 +259,16 @@ impl Limits {
         set(&mut l.min_layer_time, "slow_down_layer_time");
         l.load_time = f("machine_load_filament_time", l.load_time);
         l.unload_time = f("machine_unload_filament_time", l.unload_time);
-        l.nozzle_diameter = f("nozzle_diameter", l.nozzle_diameter);
         l.nozzle_height = f("nozzle_height", l.nozzle_height);
         l.head_radius = f("extruder_clearance_max_radius", l.head_radius);
         l.min_layer_height = f("min_layer_height", l.min_layer_height);
         l.max_layer_height = f("max_layer_height", l.max_layer_height);
-        l.space = Space::from_config(c);
+        l.space = Space::from_config(c, l.space);
         let cols = c.strs("filament_colour");
         if !cols.is_empty() {
             l.colors = cols;
         }
-        l
+        Ok(l)
     }
 
     fn pick(v: &[f64], tool: i32, d: f64) -> f64 {

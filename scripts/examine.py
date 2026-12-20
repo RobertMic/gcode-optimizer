@@ -53,6 +53,12 @@ def prepare(path, out, plate, options):
     return rep
 
 
+def layers(worst):
+    """A risk can go on for many layers; its position is the worst place in them."""
+    a, b = worst['layer'], worst.get('to_layer', worst['layer'])
+    return f'layer {a}' if a == b else f'layers {a} to {b}'
+
+
 def short(risks, source):
     """One line for each kind of risk: how many, and the worst place."""
     out = {}
@@ -62,6 +68,7 @@ def short(risks, source):
         # for some kinds a smaller value is worse: the distance from the limit is right for both
         if k['worst'] is None or abs(r['value'] - r['limit']) > abs(k['worst']['value'] - k['worst']['limit']):
             k['worst'] = {n: r[n] for n in ('value', 'limit', 'unit', 'confidence', 'layer', 'position')}
+            k['worst']['to_layer'] = r.get('to_layer', r['layer'])
     return list(out.values())
 
 
@@ -156,7 +163,7 @@ def text(e):
     for r in risks:
         w = r['worst']
         x, y, z = w['position']
-        o.append(f"- {r['risk']} {r['kind'].replace('_', ' ')}, {r['count']} {'place' if r['count'] == 1 else 'places'}. Worst: {' '.join([number(w['value']), w['unit']]).strip()} (limit {number(w['limit'])}) in layer {w['layer']} at "
+        o.append(f"- {r['risk']} {r['kind'].replace('_', ' ')}, {r['count']} {'place' if r['count'] == 1 else 'places'}. Worst: {' '.join([number(w['value']), w['unit']]).strip()} (limit {number(w['limit'])}) in {layers(w)} at "
                  f"X{x:.0f} Y{y:.0f} Z{z:.1f}. Confidence {w['confidence']}, {r['from']}.")
     if acc:
         o += ['', f"Heat: air {acc['air_c']:.0f} °C, hottest plastic below a bead {acc['hottest_below_c']:.0f} °C (soft from {acc['soft_c']:.0f} °C)." if acc['hottest_below_c'] is not None else '']
@@ -194,7 +201,7 @@ def compare(old, new):
     was, now = risk(old), risk(new)
     title = lambda k: f"{k[0]} {k[1].replace('_', ' ')}"
     same_mode = lambda k, e: not k[2].startswith('accurate') or e.get('accurate')
-    o += [f'new risk: {title(k)}, worst {number(now[k]["worst"]["value"])} {now[k]["worst"]["unit"]} in layer {now[k]["worst"]["layer"]}' for k in now if k not in was and same_mode(k, old)]
+    o += [f'new risk: {title(k)}, worst {number(now[k]["worst"]["value"])} {now[k]["worst"]["unit"]} in {layers(now[k]["worst"])}' for k in now if k not in was and same_mode(k, old)]
     o += [f'risk is gone: {title(k)}' for k in was if k not in now and same_mode(k, new)]
     for k in was.keys() & now.keys():
         a, b = was[k], now[k]

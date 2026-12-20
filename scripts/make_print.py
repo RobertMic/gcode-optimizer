@@ -19,7 +19,7 @@ import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfil
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, '..', 'verifier', 'target', 'release')
 SLICE_TIMEOUT = 600
-from bambu import BINARY as BAMBU
+from environment import BINARY as BAMBU
 
 
 class Failed(Exception):

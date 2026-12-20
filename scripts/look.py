@@ -21,14 +21,9 @@ look at. Missing detail is what to worry about: under 0.3% nothing is lost, from
 share that differs is normal up to several percent: lines have another width, colours another shade.
 Needs no display and contacts nothing. Exit code 0, or 1 with a message if something cannot be drawn.
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
-import argparse, collections, functools, os, re, shutil, struct, tempfile, zipfile, zlib
+import environment
+environment.newer_python()
+import argparse, collections, functools, os, re, shutil, struct, sys, tempfile, zipfile, zlib
 
 from make_print import Failed, gbench, slice_project
 from sweep import make_3mf

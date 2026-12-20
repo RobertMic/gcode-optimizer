@@ -193,6 +193,11 @@ nothing was compared. `new` counts the ones that the reference does not have.
 An effect is `on`, `off` or `like <material>`. `off` does not change a score. `like` uses the data of the other material, with low
 confidence. `materials` in the JSON shows for each filament the file, the `humidity`, its source, and the state of each effect.
 
+`printers/` has one file for each type of printer: print volume, clearances, speeds, hot ends, heating, enclosure, plates and the names
+of its profiles, each group with its source. `gbench` and `gopt` take the printer from the G-code (`printer_model`), the Python scripts
+take it from `[printer] model` in `config.toml`. A printer without a file is an error. To add a printer, write its file and add the
+file to `FILES` in `verifier/src/printers.rs`.
+
 | Option | Meaning |
 |---|---|
 | `--rh [N=]VALUE` | Humidity (%) for filament N (from 1) or for all; also `dry`, `normal` or `wet` |
@@ -388,6 +393,20 @@ The results are in `runs/jobs/ID/out-0`: `examination.md` (also shown at the end
 | `speed` | `seconds`, `with_heating_seconds`, `layers`, `filament_changes`, `parts_of_the_time` |
 | `quality`, `strength`, `colour` | `score` from 0 to 100, as in `report.json`. A slice has no `colour` |
 | `setup` | Hot end, layer height, plate, filaments, support |
-| `risks` | One entry for each kind: `risk`, `kind`, `from`, `count`, and `worst` (value, limit, unit, confidence, layer, position) |
+| `risks` | One entry for each kind: `risk`, `kind`, `from`, `count`, and `worst` (value, limit, unit, confidence, layer, position; `to_layer` if the risk goes on for more layers) |
 | `accurate` | Temperatures, tension on the plate, lift of the corners, force on the nozzle, uneven walls, and its own `risks` |
 | `error`, `incomplete` | Why there is no result, or why a part of it is missing |
+
+## Environment variables
+
+These values change from one computer to the next. `scripts/environment.py` has the default of each one, for a Mac with Homebrew.
+
+| Variable | Meaning |
+|---|---|
+| `BAMBU_STUDIO` | The program of Bambu Studio |
+| `BAMBU_RESOURCES` | Its folder with profiles and data |
+| `BAMBU_CONF` | Its own settings file (`BambuStudio.conf`) |
+| `OPTIMIZER_PYTHON` | A Python 3.11 or newer, if the one that starts the script is older |
+| `OPTIMIZER_TOOLS` | Folders with `cargo`, `uv` and `gh`, with `:` between them. They come before `PATH` |
+| `OPTIMIZER_KEYCHAIN` | The name of our entries in the keychain of the Mac |
+| `OPTIMIZER_WORKERS` | How many slicers run at the same time |

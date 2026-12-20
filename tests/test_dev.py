@@ -137,7 +137,7 @@ class Dev(unittest.TestCase):
 
         def ran(error=None, **env):
             open(log, 'w').close()
-            with mock.patch.multiple(dev, BREW=''), mock.patch.dict(os.environ, {'PATH': tools + ':/usr/bin:/bin', **env}), contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.multiple(dev.environment, TOOLS=''), mock.patch.dict(os.environ, {'PATH': tools + ':/usr/bin:/bin', **env}), contextlib.redirect_stdout(io.StringIO()):
                 if error:
                     self.assertRaisesRegex(dev.Stop, error, SETUP, self.main)
                 else:

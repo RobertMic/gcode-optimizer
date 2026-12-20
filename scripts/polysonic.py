@@ -14,7 +14,9 @@ Writes
   scripts/variants_polysonic.json                   (setting overrides for sweep.py)
 """
 import json, os, sys
+import printers
 
+X1C = printers.find('Bambu Lab X1 Carbon')     # the measurements are of this printer
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
 
@@ -47,8 +49,8 @@ def main():
     if sys.argv[1:]:
         print(__doc__); return
     os.makedirs(os.path.join(ROOT, 'profiles'), exist_ok=True)
-    p04 = ['Bambu Lab X1 Carbon 0.4 nozzle', 'Bambu Lab X1 Carbon 0.6 nozzle']      # a wider nozzle melts at least as much
-    p02 = ['Bambu Lab X1 Carbon 0.2 nozzle']
+    p04 = [X1C.machine(0.4), X1C.machine(0.6)]      # a wider nozzle melts at least as much
+    p02 = [X1C.machine(0.2)]
     json.dump(preset('PolySonic PLA @BBL X1C', 'Generic PLA High Speed @BBL X1C', PS04, p04),
               open(os.path.join(ROOT, 'profiles', 'PolySonic PLA @BBL X1C.json'), 'w'), indent=4)
     json.dump(preset('PolySonic PLA @BBL X1C 0.2 nozzle', 'Generic PLA High Speed @BBL X1C 0.2 nozzle', PS02, p02),

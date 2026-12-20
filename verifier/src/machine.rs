@@ -133,12 +133,13 @@ pub struct InterpOptions {
 
 impl Default for InterpOptions {
     fn default() -> Self {
-        let mut flags = HashMap::new();
-        // Bambu Studio's print dialog defaults on an X1C.
-        flags.insert("g29_before_print_flag".to_string(), 1);
-        flags.insert("extrude_cali_flag".to_string(), 1);
-        flags.insert("timelapse_record_flag".to_string(), 0);
-        InterpOptions { flags, default_flag: 0 }
+        InterpOptions::of(crate::printers::first())
+    }
+}
+
+impl InterpOptions {
+    pub fn of(p: &crate::printers::Printer) -> Self {
+        InterpOptions { flags: p.start_flags(), default_flag: 0 }
     }
 }
 
@@ -581,7 +582,7 @@ mod tests {
     use super::*;
 
     fn run(g: &str) -> Program {
-        interpret(g, &Limits::x1c_02(), &InterpOptions::default())
+        interpret(g, &Limits::of(crate::printers::first(), 0.2), &InterpOptions::default())
     }
 
     #[test]

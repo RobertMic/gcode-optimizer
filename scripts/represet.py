@@ -8,9 +8,9 @@ Bambu Studio app bundle. A key is overridden only when the project still holds t
 own current system preset, so user customisations are kept (and reported on stderr).
 """
 import ast, functools, glob, json, os, sys, zipfile
-import bambu
+import environment
 
-ROOT = os.path.join(bambu.RESOURCES, 'profiles/BBL')
+ROOT = os.path.join(environment.RESOURCES, 'profiles/BBL')
 META = {'type', 'name', 'inherits', 'from', 'setting_id', 'instantiation', 'include', 'version', 'description',
         'compatible_printers', 'compatible_printers_condition', 'compatible_prints', 'compatible_prints_condition',
         'upward_compatible_machine', 'renamed_from', 'filament_id'}

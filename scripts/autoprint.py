@@ -62,13 +62,8 @@ The last line of output is the report as one line of JSON; every field is explai
 line is {"error": ..., "warnings": [...]} and the exit code 1. Nothing is sent to the printer except the question what
 is loaded in it.
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
+import environment
+environment.newer_python()
 import argparse, glob, hashlib, json, os, re, shlex, shutil, struct, subprocess, sys, tempfile, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from xml.sax.saxutils import quoteattr
@@ -79,6 +74,7 @@ import lock
 import models
 import overhangs
 import printer
+import printers
 import purge
 import represet
 import swaps
@@ -89,7 +85,6 @@ from sweep import make_3mf
 
 ROOT = config.ROOT
 CACHE = os.path.join(ROOT, 'runs', 'cache')
-PROCESS = {0.2: '0.10mm Standard @BBL X1C 0.2 nozzle', 0.4: '0.20mm Standard @BBL X1C', 0.6: '0.30mm Standard @BBL X1C 0.6 nozzle', 0.8: '0.40mm Standard @BBL X1C 0.8 nozzle'}
 COLORS = ['#F7F7F5', '#171717', '#D8292F', '#777C80', '#2F6FD8', '#F2C230', '#3C9A4B', '#E07B2A']
 MAX_COLOURS = len(COLORS)
 
@@ -130,7 +125,7 @@ def fresh_project(parts, nozzle, dst, title, warn):
             return os.path.join(work, fn)
         fvals, base = filaments.preset(filament)
         m = dump('machine', filaments.machine(nozzle), represet.load('machine', filaments.machine(nozzle)), 'm.json')
-        p = dump('process', PROCESS[nozzle], represet.load('process', PROCESS[nozzle]), 'p.json')
+        p = dump('process', printers.now().process(nozzle), represet.load('process', printers.now().process(nozzle)), 'p.json')
         f = dump('filament', filament, fvals, 'f.json')
         # a 20 x 30 x 15 mm block, only to have Bambu Studio write a complete project_settings.config
         # (its STL reader takes a file for text unless some early byte is > 127, so not just any size works)
@@ -162,11 +157,12 @@ def fresh_project(parts, nozzle, dst, title, warn):
     lo = [min(v[i] for _, _, vs, _ in parts for v in vs) for i in range(3)]
     hi = [max(v[i] for _, _, vs, _ in parts for v in vs) for i in range(3)]
     size = [hi[i] - lo[i] for i in range(3)]
-    if size[0] > 250 or size[1] > 250 or size[2] > 250:
-        raise Failed('the model is {:.0f} x {:.0f} x {:.0f} mm; the X1C prints up to 250 mm'.format(*size))
+    to = printers.now()
+    if not to.fits(size):
+        raise Failed('the model is {:.0f} x {:.0f} x {:.0f} mm; the {} prints up to {:g} x {:g} x {:g} mm'.format(*size, to.short, *to.model_size))
     if max(size) < 2:
         warn.append('the model is only {:.2f} x {:.2f} x {:.2f} mm: check its units'.format(*size))
-    move = (128 - (lo[0] + hi[0]) / 2, 128 - (lo[1] + hi[1]) / 2, -lo[2])
+    move = (to.bed[0] / 2 - (lo[0] + hi[0]) / 2, to.bed[1] / 2 - (lo[1] + hi[1]) / 2, -lo[2])
     res, comp, ps = [], [], []
     for n, (name, c, vs, fs) in enumerate(parts, 1):
         if volume(vs, fs) < 0:
@@ -244,7 +240,7 @@ def sanitise(cfg, warn):
 
 def layer_heights(nozzle):
     """The layer heights Bambu ships presets for on this hot end, finest first."""
-    tail = 'X1C' if nozzle == 0.4 else f'X1C {nozzle:g} nozzle'
+    tail = printers.now().process(nozzle).split('@BBL ')[1]
     hs = {float(m.group(1)) for f in glob.glob(os.path.join(represet.ROOT, 'process', f'*@BBL {tail}.json')) if (m := re.match(r'([\d.]+)mm ', os.path.basename(f)))}
     m = represet.load('machine', filaments.machine(nozzle))
     lo, hi = nums(m['min_layer_height'])[0], nums(m['max_layer_height'])[0]
@@ -257,14 +253,14 @@ def on_hotend(src, dst, cfg, nozzle, names, colours, plate, warn, slow=None, kee
     own = nums(cfg['nozzle_diameter'])[0]
     over = {}
     if cfg.get('printer_settings_id') != filaments.machine(nozzle):
-        over, kept = represet.overrides(cfg, filaments.machine(nozzle), PROCESS[nozzle], filaments.preset(names[0])[1])
+        over, kept = represet.overrides(cfg, filaments.machine(nozzle), printers.now().process(nozzle), filaments.preset(names[0])[1])
         if nozzle > own:
             # lines a little narrower than the nozzle keep small letters. Not with a min_bead_width of 50%: the slicer then
             # drops whole strokes (see docs/findings/small-details.md)
             lw = f'{0.95 * nozzle:.3g}'
             over.update(min_bead_width='85%', min_feature_size='10%', outer_wall_line_width=lw, top_surface_line_width=lw)
         # A nozzle change can also replace process defaults before the search sees --keep.
-        process = represet.load('process', PROCESS[nozzle])
+        process = represet.load('process', printers.now().process(nozzle))
         for k in set(keep).intersection(process):
             over.pop(k, None)
         for k in ('brim_type', 'brim_width', 'enable_support', 'support_type', 'support_threshold_angle',
@@ -517,7 +513,7 @@ def open_project(path):
     if not any(n.endswith('.model') and b'<triangle' in z.read(n) for n in z.namelist()):
         raise Failed(f'{path} holds sliced G-code but no model; use the project file instead')
     if len(cfg.get('nozzle_diameter', [])) != 1:
-        raise Failed('the project was made for a printer with two nozzles; choose the X1 Carbon in Bambu Studio and save it again')
+        raise Failed(f'the project was made for a printer with two nozzles; choose the {printers.now().name} in Bambu Studio and save it again')
     return cfg
 
 
@@ -536,7 +532,7 @@ def read_model(a, files, name, n0, src, work, warn):
         if plates > 1:
             warn.append(f'the project has {plates} plates; only plate {a.plate} was prepared')
         try:
-            bed = [max(float(p.split('x')[i]) for p in pcfg.get('printable_area', ['256x256'])) for i in (0, 1)]
+            bed = [max(float(p.split('x')[i]) for p in pcfg.get('printable_area', ['{:g}x{:g}'.format(*printers.now().bed)])) for i in (0, 1)]
             scan = overhangs.scan(*models.read_plate(src, a.plate, bed))
         except Failed as e:
             scan = overhangs.unavailable(str(e))
@@ -893,8 +889,7 @@ def run(a, cfg, loaded=None):
     by_size = {h['diameter']: h for h in cfg['hotends']}
     cache_prune()
     work = tempfile.mkdtemp(prefix='autoprint_')
-    # leaves room: Bambu Studio's slicer is itself multi-threaded
-    ex = ThreadPoolExecutor(max(1, min(5, (os.cpu_count() or 2) // 2)))
+    ex = ThreadPoolExecutor(environment.workers())
     try:
         # ---- 1. the model as a Bambu Studio project
         src = os.path.join(work, 'source.3mf')

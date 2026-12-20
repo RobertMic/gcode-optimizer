@@ -20,8 +20,6 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub const STEP: &str = "pressure";
-/// Bambu's start G-code for the X1C uses these factors (s) if the calibration fails. Nozzle diameter (mm) and factor.
-const FACTORS: [(f64, f64); 4] = [(0.2, 0.08), (0.4, 0.02), (0.6, 0.015), (0.8, 0.01)];
 /// Estimate: error of the factor. Calibration of one filament again and again gave 0.011 to 0.022, which is 33% from the
 /// mean. In a study with ABS, compensation left 32% to 45% of the error (Kazmer and Peterson, UMass Lowell).
 const ERROR: f64 = 0.33;
@@ -216,7 +214,7 @@ pub fn pressure(text: &str, prog: &Program, timing: &Timing, lim: &Limits, mater
 }
 
 fn pressure_with(text: &str, prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material], facts: &Facts, error: f64) -> Pressure {
-    let usual = FACTORS.iter().min_by(|a, b| (a.0 - lim.nozzle_diameter).abs().total_cmp(&(b.0 - lim.nozzle_diameter).abs())).expect("a nozzle").1;
+    let usual = lim.printer().hotend(lim.nozzle_diameter).pressure;
     let list = factors(text);
     let mut next = 0;
     let mut first = None;

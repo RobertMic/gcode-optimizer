@@ -32,7 +32,7 @@ fn squares(layers: usize, f: f64) -> String {
 }
 
 fn run(g: &str) -> Analysis {
-    let lim = Limits::from_config(&EmbeddedConfig::parse(g));
+    let lim = Limits::from_config(&EmbeddedConfig::parse(g)).unwrap();
     let mut o = AnalyzeOptions::default();
     o.raster = Some(RasterOptions::default());
     analyze(g, &lim, &o)

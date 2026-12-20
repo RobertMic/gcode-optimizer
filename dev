@@ -41,13 +41,10 @@ runs/jobs/ID/out-MACHINE in the main checkout, with log.txt (examine --here: run
 It never removes work that is not in main, and it never goes around a rule of GitHub. Exit 1: it stopped; the last line
 says why. Exit 2: wrong options.
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), 'scripts'))
+import environment
+environment.newer_python()
 import argparse, json, os, re, secrets, shlex, shutil, subprocess, sys, tarfile, tempfile, time
 
 REPO = os.path.dirname(os.path.realpath(__file__))      # any worktree of the project
@@ -58,8 +55,7 @@ POLL = 15           # seconds between two looks at a run
 APPEAR = 60         # seconds that a run may need to show up after a push
 SEALED = '.github/sealed-job.sh'
 AES = ['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-pass', 'env:JOB_KEY']       # as in sealed-job.sh
-KEY = ['-s', 'gcode-optimizer', '-a', 'job-key']        # its place in the keychain
-BREW = '/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:'      # an app can start this without them in PATH
+KEY = ['-s', environment.KEYCHAIN, '-a', 'job-key']        # its place in the keychain
 PRIVATE = ('projects/', 'prints/', 'runs/')
 BUILT = re.compile(r'(^|/)(verifier/target|cad/\.venv|__pycache__)/|(^|/)\.DS_Store$')      # ignored files that nobody will miss
 OFFLINE = re.compile(r'unable to access|timed? ?out|could not resolve|connection|error connecting|HTTP 5\d\d', re.I)
@@ -150,7 +146,7 @@ def pick(name):
 
 def setup(folder):
     """Install all that the code of a worktree needs. A new kind of dependency gets a line here. Without changes it takes less than a second."""
-    path = BREW + os.environ['PATH']
+    path = environment.path()
     low = ['taskpolicy', '-b'] if shutil.which('taskpolicy') else []        # leave the fast cores to the user
     wrong, running = [], []
     for what, sign, cmd, fix in (

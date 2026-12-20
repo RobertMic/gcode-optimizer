@@ -3,8 +3,8 @@
 Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
 `.agents/skills/optimize-3d-print/SKILL.md`.
 
-- The printer is the X1 Carbon (X1C). Use its values where you need a value of the printer. Give each value a name and one place,
-  because `printers/` will have the data of other printers later (docs/SIMULATOR_SPEC.md, section 20).
+- The printer is the X1 Carbon (X1C). Put each value of a printer into `printers/`, with its source, and read it from there. Put what differs from one
+  computer to the next into `scripts/environment.py`.
 - The simulator has two modes. `gbench` is the `fast` mode (limits, collisions, scores). `scripts/simulate.py` is the `accurate` mode (heat, movement
   of the plastic, pressure in the nozzle), and `--page` shows it in a browser. What exists and what is not proved: docs/findings/simulator.md.
 - **The `accurate` mode is a first version. No real print has proved it.** Tell the user this with each of its numbers. Only measured test parts

@@ -15,6 +15,7 @@ import lock
 import measure
 import models
 import printer
+import printers
 import represet
 import faults
 from make_print import failed, gbench, slice_project, violations
@@ -259,11 +260,11 @@ class Odd(Pipeline):
 
     def test_each_plate_gets_its_own_temperature(self):
         """The slicer must know every plate name used here, and heat the bed to the value written for that plate."""
-        self.assertEqual(set(config.PLATES), set(filaments.BED))
+        self.assertEqual(set(printers.now().plates), set(filaments.BED))
         src = self.out('plates.3mf')
         ap.fresh_project([('box', None, *helpers.box(0, 0, 0, 20, 20, 2))], 0.4, src, 'plates', [])
-        first = {p: 51 + i for i, p in enumerate(config.PLATES)}
-        later = {p: 41 + i for i, p in enumerate(config.PLATES)}
+        first = {p: 51 + i for i, p in enumerate(printers.now().plates)}
+        later = {p: 41 + i for i, p in enumerate(printers.now().plates)}
         over = {filaments.BED[p] + '_initial_layer': str(t) for p, t in first.items()}
         over.update({filaments.BED[p]: str(t) for p, t in later.items()})
 
@@ -274,7 +275,7 @@ class Odd(Pipeline):
             return (re.search(r'^; curr_bed_type = (.*)$', g, re.M).group(1),
                     [int(t) for t in re.findall(r'^M1[49]0 S(\d+)', g, re.M)])
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as ex:
-            got = dict(zip(config.PLATES, ex.map(bed, config.PLATES)))
+            got = dict(zip(printers.now().plates, ex.map(bed, printers.now().plates)))
         for plate, (name, temps) in got.items():
             with self.subTest(plate=plate):
                 self.assertEqual(name, plate)

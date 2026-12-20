@@ -16,14 +16,9 @@ Supports, brim, skirt and prime tower do not count. For each body it prints the 
 These are the sizes in the G-code. Plastic shrinks and lines spread, so a printed part can differ: compare with a part
 that was printed. Contacts nothing. Exit code 0, or 1 with a message.
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
-import argparse, math, zipfile
+import environment
+environment.newer_python()
+import argparse, math, sys, zipfile
 
 from make_print import Failed
 

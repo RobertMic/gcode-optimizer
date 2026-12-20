@@ -301,7 +301,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut opts = AnalyzeOptions { model: a.model, ..Default::default() };
+    let printer = lim.printer();
+    let mut opts = AnalyzeOptions { model: a.model, thermal: printer.heating, interp: InterpOptions::of(printer), ..Default::default() };
     for (k, v) in &a.flags {
         opts.interp.flags.insert(k.clone(), *v);
     }

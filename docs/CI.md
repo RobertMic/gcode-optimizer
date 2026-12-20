@@ -122,7 +122,7 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 
 - Bambu Studio 02.08.02.61 for Ubuntu 24.04, an AppImage. The workflow checks its SHA-256. Use the same version as on the
   Mac. After an update of the app on the Mac, change the version, file name and checksum in the workflow.
-- `BAMBU_STUDIO` and `BAMBU_RESOURCES` tell `scripts/bambu.py` where the app is. `xvfb-run` supplies a screen.
+- `BAMBU_STUDIO` and `BAMBU_RESOURCES` tell `scripts/environment.py` where the app is. `xvfb-run` supplies a screen.
 - The workflow stops if the app is absent. Without that check the tests skip, and the run passes without testing.
 - `uv` and the packages in `cad/uv.lock`, for `tests/cad_test.py`. The workflow stops if they are absent. On the Mac
   `tests/run.py` skips these tests in a worktree without `cad/.venv`; `./dev setup` makes it.

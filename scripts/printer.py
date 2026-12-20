@@ -23,26 +23,19 @@ saved by itself when the printer is found. If it cannot be found and nothing is 
 asks for it, or the user saves it with:
   security add-generic-password -U -s gcode-optimizer -a printer-address -w
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
+import environment
+environment.newer_python()
 import errno, json, os, re, select, socket, ssl, struct, subprocess, sys, time
-import bambu
-
 import config
 import filaments
 
-CA = os.path.join(bambu.RESOURCES, 'cert/printer.cer')
-CONF = os.path.expanduser('~/Library/Application Support/BambuStudio/BambuStudio.conf')
+CA = os.path.join(environment.RESOURCES, 'cert/printer.cer')
+CONF = environment.CONF
 PRIVATE = re.compile(r'(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)')
 
 
-SAVE_CODE = 'security add-generic-password -U -s gcode-optimizer -a printer-access-code -w'
-SAVE_ADDRESS = 'security add-generic-password -U -s gcode-optimizer -a printer-address -w'
+SAVE_CODE = f'security add-generic-password -U -s {environment.KEYCHAIN} -a printer-access-code -w'
+SAVE_ADDRESS = f'security add-generic-password -U -s {environment.KEYCHAIN} -a printer-address -w'
 
 
 class PrinterError(Exception):
@@ -77,9 +70,9 @@ def address_setup():
 # ---------------------------------------------------------------- the macOS keychain
 
 def keychain(account):
-    """A value saved under "gcode-optimizer", or None."""
+    """A value saved under the name of this project, or None."""
     try:
-        r = subprocess.run(['security', 'find-generic-password', '-s', 'gcode-optimizer', '-a', account, '-w'],
+        r = subprocess.run(['security', 'find-generic-password', '-s', environment.KEYCHAIN, '-a', account, '-w'],
                            capture_output=True, text=True)
     except OSError:     # no `security`: not a Mac
         return None
@@ -90,7 +83,7 @@ def remember(ip):
     """Keep the printer's address for next time."""
     if ip != keychain('printer-address'):
         try:
-            subprocess.run(['security', 'add-generic-password', '-U', '-s', 'gcode-optimizer', '-a', 'printer-address', '-w', ip],
+            subprocess.run(['security', 'add-generic-password', '-U', '-s', environment.KEYCHAIN, '-a', 'printer-address', '-w', ip],
                            capture_output=True, text=True)
         except OSError:
             pass

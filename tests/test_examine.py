@@ -24,6 +24,8 @@ class Examine(unittest.TestCase):
         """Also for a kind of risk where a small value is bad."""
         self.assertEqual([(r['count'], r['worst']['layer']) for r in examine.short([RISK, {**RISK, 'value': 130.0, 'layer': 7}], 'x')], [(2, 7)])
         low = {**RISK, 'kind': 'short_layer_time', 'limit': 12.0}
+        long = examine.short([{**RISK, 'to_layer': 9}], 'x')[0]['worst']
+        self.assertEqual((examine.layers(long), examine.layers(RISK)), ('layers 4 to 9', 'layer 4'))
         self.assertEqual(examine.short([{**low, 'value': 5.0, 'layer': 1}, {**low, 'value': 9.0, 'layer': 2}], 'x')[0]['worst']['layer'], 1)
 
     def test_text(self):

@@ -184,7 +184,7 @@ gopt IN.gcode OUT.gcode [options]      reorder a Bambu Studio print so that it n
   --tol MM       accepted nozzle penetration into taller neighbours (default 0: none; more is flagged by gbench)
   --tip MM       nozzle tip radius used for clearance (default 0.4)
   --max-rise MM  never print more than MM above the lowest unfinished layer (default 2.0), so the toolhead above the
-                 nozzle (4.2 mm on an X1C) always clears what is already printed
+                 nozzle (4.2 mm on the X1 Carbon) always clears what is already printed
   --smart-hop    skip the z-hop on travels whose path crosses nothing at or above the nozzle
   --keep-order   keep the slicer's order and its filament changes; use it with --smart-hop, from the first layer on
   --dry          only report the schedule, write nothing
@@ -293,6 +293,8 @@ fn main() {
         lines.iter().rev().find_map(|l| l.strip_prefix(pre.as_str()))
             .and_then(|v| v.split(|c| c == ',' || c == ';').next()).and_then(|v| v.trim().trim_end_matches('%').parse().ok()).unwrap_or(dflt)
     };
+    let lim = verifier::Limits::from_config(&verifier::EmbeddedConfig::parse(&text)).unwrap_or_else(|e| reject(&e));
+    let (fast, usual_accel) = (lim.max_speed[0].min(lim.max_speed[1]) * 60.0, 10000.0_f64.min(lim.max_accel[0]).min(lim.max_accel[1]));
     let qmax = cfg_num("filament_max_volumetric_speed", 2.0);
     let min_lt = cfg_num("slow_down_layer_time", 4.0);
 
@@ -732,11 +734,11 @@ fn main() {
             let path_h = hm.along((em.x, em.y), y.start, 1.0);
             let mut lift = em.z.max(y.z + 0.4).max(path_h + 0.4);
             if a.smart_hop && (em.z - y.z).abs() < 1e-6 && hm.along_mid((em.x, em.y), y.start, 0.5, 0.6) < em.z - 0.05 { lift = em.z; hops_saved += 1; }
-            if (em.acc - 10000.0).abs() > 1e-6 { put!("M204 S10000"); }
+            if (em.acc - usual_accel).abs() > 1e-6 { let s = format!("M204 S{usual_accel}"); put!(&s); }
             if wait > 0.0 { lift = lift.max(path_h + 1.0); }
             if lift > em.z + 1e-6 { let s = format!("G1 Z{lift:.3} F1200"); put!(&s); }
             if wait > 0.0 { let s = format!("G4 P{} ; gopt: let the layer below cool", (wait * 1000.0).ceil() as i64); put!(&s); }
-            let s = format!("G1 X{:.3} Y{:.3} F30000", y.start.0, y.start.1); put!(&s);
+            let s = format!("G1 X{:.3} Y{:.3} F{fast}", y.start.0, y.start.1); put!(&s);
             let s = format!("G1 Z{:.3} F1200", y.z); put!(&s);
             if em.r > 1e-6 { let s = format!("G1 E{:.5} F1800", em.r); put!(&s); }
             if !y.st.role.is_empty() { let s = format!("; FEATURE: {}", y.st.role); put!(&s); }

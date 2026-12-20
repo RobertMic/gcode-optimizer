@@ -186,6 +186,7 @@ verifier/              Rust library + binaries (no dependencies beyond serde)
   gopt IN OUT [--tol MM] [--tip MM] [--smart-hop] [--keep-order] [--dry]
          dependency-graph colour scheduler described above
 materials/             what moisture, travel and overhangs do to each filament, with the source of each value
+printers/              what each type of printer can do, with the source of each value; the first one is the X1 Carbon
 scripts/
   autoprint.py   model (.3mf/.stl) → best checked settings → ready-to-print file + report
   config.py      reads config.toml: what you own, what is loaded, default sliders; records swaps
@@ -200,7 +201,8 @@ scripts/
   make_print.py  slice → gopt → gbench check → printable .gcode.3mf (keeps the slicer's order if a check fails)
   represet.py    move a project to other system presets (e.g. 0.2 → 0.4 nozzle), keeping customisations
   purge.py       per-colour purge volumes, as Bambu Studio's Auto-calc computes them
-  bambu.py       where Bambu Studio is (Mac path, or two environment variables)
+  environment.py where Bambu Studio, the tools and the keychain entries are on this computer; environment variables change it
+  printers.py    reads printers/: hot ends, bed, speeds, plates and profile names of the printer in config.toml
   bambu_hook.py  the same reordering, run by Bambu Studio itself after "Slice plate"
   look.py        two prints side by side from above, and how much detail is missing
   lock.py        saves the settings of a good fit, to use them in one region of the next print

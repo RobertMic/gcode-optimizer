@@ -1,0 +1,78 @@
+{
+  "name": "Bambu Lab X1 Carbon",
+  "short": "X1C",
+  "space": {
+    "source": "Bambu Studio 2.8, machine profile (printable_area, printable_height, bed_exclude_area, extruder_clearance_*, nozzle_height). `model` is our own limit: it leaves 3 mm on each side for a brim or a skirt.",
+    "size": [256, 256, 250],
+    "model": [250, 250, 250],
+    "excluded": [0, 0, 18, 28],
+    "rod_height": 34,
+    "rod_distance": 33,
+    "lid_height": 90,
+    "head_radius": 68,
+    "nozzle_height": 4.2
+  },
+  "motion": {
+    "source": "Bambu Studio 2.8, machine profile (machine_max_*, normal mode). The order is X, Y, Z, E; mm/s and mm/s².",
+    "speed": [500, 500, 20, 30],
+    "acceleration": [20000, 20000, 500, 5000],
+    "extruding": 20000,
+    "retracting": 5000,
+    "travel": 9000,
+    "jerk": [9, 9, 3, 2.5]
+  },
+  "temperatures": {
+    "source": "Nozzle: Bambu Studio 2.8, resources/printers/BL-P001.json, nozzle_temp_range.",
+    "nozzle": 300
+  },
+  "hotends": {
+    "source": "Bambu Studio 2.8, machine profiles (min_layer_height, max_layer_height, default_print_profile). `pressure` (s) is the factor of the start G-code if the calibration fails.",
+    "list": [
+      { "diameter": 0.2, "machine": "Bambu Lab X1 Carbon 0.2 nozzle", "process": "0.10mm Standard @BBL X1C 0.2 nozzle", "layer_height": [0.04, 0.14], "pressure": 0.08 },
+      { "diameter": 0.4, "machine": "Bambu Lab X1 Carbon 0.4 nozzle", "process": "0.20mm Standard @BBL X1C", "layer_height": [0.08, 0.28], "pressure": 0.02 },
+      { "diameter": 0.6, "machine": "Bambu Lab X1 Carbon 0.6 nozzle", "process": "0.30mm Standard @BBL X1C 0.6 nozzle", "layer_height": [0.12, 0.42], "pressure": 0.015 },
+      { "diameter": 0.8, "machine": "Bambu Lab X1 Carbon 0.8 nozzle", "process": "0.40mm Standard @BBL X1C 0.8 nozzle", "layer_height": [0.16, 0.56], "pressure": 0.01 }
+    ]
+  },
+  "filament": {
+    "source": "Bambu Studio 2.8, machine profile (machine_load_filament_time, machine_unload_filament_time) in s; the diameter (mm) is the standard of the filament.",
+    "diameter": 1.75,
+    "load": 29,
+    "unload": 28
+  },
+  "heating": {
+    "source": "Estimate, °C/s. Only the time with heating uses it.",
+    "nozzle_heat": 3.0,
+    "nozzle_cool": 1.5,
+    "bed_heat": 0.5,
+    "bed_cool": 0.05,
+    "ambient": 25
+  },
+  "enclosure": {
+    "source": "Estimate, door and lid closed. The final temperatures fit values that users measured. The times fit one print of ABS on one printer, without the chamber fan (docs/findings/simulator.md).",
+    "from_plate": 0.3,
+    "from_printer": 7.0,
+    "fan_flow": 3.0,
+    "from_walls": 0.5,
+    "air_time": 600,
+    "walls_time": 3600
+  },
+  "fans": {
+    "source": "Bambu Studio 2.8, start G-code and resources/printers/BL-P001.json: the fans that the printer has. The numbers P of M106 are the same for all printers of Bambu Lab.",
+    "part": true,
+    "aux": true,
+    "chamber": true
+  },
+  "start_flags": {
+    "source": "The defaults of the print dialog of Bambu Studio for this printer. The start G-code asks for them with M1002 judge_flag.",
+    "set": { "g29_before_print_flag": 1, "extrude_cali_flag": 1, "timelapse_record_flag": 0 }
+  },
+  "plates": {
+    "source": "Bambu Studio 2.8: the types of plate in its list for this printer.",
+    "list": ["Cool Plate", "Engineering Plate", "High Temp Plate", "Textured PEI Plate", "Supertack Plate"]
+  },
+  "slots": {
+    "source": "The names that the AMS and Bambu Studio use: AMS slots, AMS HT slots and the external spool.",
+    "pattern": "[A-Z][1-4]|HT-[A-H]|EXT"
+  }
+}

@@ -8,6 +8,7 @@ base goes to black if no grey is loaded, not to white, where it would vanish. Fi
 """
 import functools, glob, itertools, json, os, re, zipfile
 
+import printers
 import purge
 import represet
 from config import HARDNESS, ROOT
@@ -37,7 +38,7 @@ class NoFilament(Exception):
 
 
 def machine(nozzle):
-    return f'Bambu Lab X1 Carbon {nozzle:g} nozzle'
+    return printers.now().machine(nozzle)
 
 
 def family(name):
@@ -55,13 +56,14 @@ def kind(t):
 def index():
     """{printer preset: {filament family: preset name}} and {printer preset: {filament id: [preset names]}}"""
     fam, ids = {}, {}
+    ours = {p.machine(n) for p in printers.known().values() for n in p.sizes}
     for f in sorted(glob.glob(os.path.join(represet.ROOT, 'filament', '*.json'))) + sorted(glob.glob(os.path.join(PROFILES, '*.json'))):
         d = json.load(open(f))
         if d.get('instantiation') != 'true':
             continue
         own = f.startswith(PROFILES)
         for m in d.get('compatible_printers') or []:
-            if not m.startswith('Bambu Lab X1 Carbon '):
+            if m not in ours:
                 continue
             fam.setdefault(m, {})[family(d['name'])] = d['name']
             if not own:
@@ -114,7 +116,7 @@ def find(slot, nozzle):
         return fam[family(slot['preset'])], None
     hits = ids.get(slot['filament_id']) or []
     if hits:
-        return min(hits, key=lambda n: ('X1C' not in n, len(n))), None
+        return min(hits, key=lambda n: (printers.now().short not in n, len(n))), None
     if family(slot['name']) in fam:
         return fam[family(slot['name'])], None
     # Bambu knows this very filament, just not on this hot end

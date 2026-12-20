@@ -5,9 +5,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import config  # noqa: E402
 
-import bambu  # noqa: E402
-BAMBU = os.path.exists(bambu.BINARY)
-PROFILES = os.path.isdir(os.path.join(bambu.RESOURCES, 'profiles', 'BBL'))
+import environment  # noqa: E402
+BAMBU = os.path.exists(environment.BINARY)
+PROFILES = os.path.isdir(os.path.join(environment.RESOURCES, 'profiles', 'BBL'))
 HUMAN_OK = '--yes-the-meat-bag-said-its-ok'     # tests/run.py takes it; only the user may decide to use it
 REFUSAL = f"""This test slices real prints. It uses all processor cores for minutes, so it runs on GitHub only:
     git push, then: gh run watch RUN_ID --exit-status     (docs/CI.md)

@@ -12,6 +12,7 @@ import math, re, shlex
 
 import config
 import filaments
+import printers
 from tradeoff import BOTHER, COLOUR
 
 clamp = lambda x, a=0.0, b=1.0: max(a, min(b, x))
@@ -26,7 +27,7 @@ class Declined:
         self.words = {w.strip().lower() for x in words for w in x.split(',') if w.strip()}
         sizes = {f"{h['diameter']:g}" for h in cfg['hotends']}
         for w in sorted(self.words):
-            if not (w in ('all', 'hotend', 'plate', 'filament') or w in sizes or w in cfg['filaments'] or config.SLOT.fullmatch(w.upper())):
+            if not (w in ('all', 'hotend', 'plate', 'filament') or w in sizes or w in cfg['filaments'] or printers.now().slot.fullmatch(w.upper())):
                 raise config.ConfigError(f'--decline {w}: say all, hotend, plate, filament, a slot such as A4, a filament id or a hot end size')
 
     def _any(self, *w):

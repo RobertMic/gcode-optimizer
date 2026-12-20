@@ -20,6 +20,8 @@ What is tuned
 import math
 from dataclasses import dataclass, field
 
+import printers
+
 KNOB = 10                   # finish and body run from 0 to 10
 SLIDERS = ('speed', 'quality', 'strength')
 
@@ -64,8 +66,9 @@ def body_preset(sliders, requested):
     return 'standard'
 
 
-def settings(p, lw_outer, lw_inner, max_speed=500, max_accel=20000, preset='standard'):
+def settings(p, lw_outer, lw_inner, max_speed=None, max_accel=None, preset='standard'):
     """Bambu Studio settings for a point. Line widths come from the hot end's process preset."""
+    max_speed, max_accel = max_speed or printers.now().max_speed, max_accel or printers.now().max_accel
     f, b = p.finish / KNOB, p.body / KNOB
     shell = 0.8 + 1.8 * b                                         # wall thickness in mm, the same on every hot end
     walls = max(2, 1 + math.ceil((shell - lw_outer) / lw_inner - 0.15))

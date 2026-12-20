@@ -10,6 +10,7 @@
 //! of the air, and a plate that becomes colder below the print. The data of a material do not change with temperature.
 
 use crate::checks::aux_role;
+use crate::printers::Enclosure;
 use crate::risks::Confidence;
 use crate::shape::Plan;
 use crate::*;
@@ -673,26 +674,9 @@ pub(crate) fn height_parts(z0: f64, z1: f64, s: f64) -> Vec<(usize, f64)> {
 pub const ROOM: f64 = 23.0;
 
 /// How the air in one type of printer becomes warm.
-struct Enclosure {
-    /// Part of the heat flow of the air that goes to the plate. The other part goes through the walls.
-    from_plate: f64,
-    /// The electronics, the motors and the nozzle make the air warmer (°C).
-    from_printer: f64,
-    /// The chamber fan at full speed, compared with the plate and the walls together.
-    fan_flow: f64,
-    /// Part of the temperature of the air that follows the walls and the frame. The other part follows the plate.
-    from_walls: f64,
-    /// Time for 63% of a change (s): the air, and the walls with the frame.
-    air_time: f64,
-    walls_time: f64,
-}
-
-/// Bambu Lab X1 Carbon, door and lid closed. The final temperatures fit values that users measured. The times fit one print
-/// of ABS on our printer, without the chamber fan (docs/findings/simulator.md): an estimate.
-const X1C: Enclosure = Enclosure { from_plate: 0.3, from_printer: 7.0, fan_flow: 3.0, from_walls: 0.5, air_time: 600.0, walls_time: 3600.0 };
-
 /// The air in the closed printer.
 struct Chamber {
+    data: &'static Enclosure,
     air: f64,
     walls: f64,
     room: f64,
@@ -703,8 +687,8 @@ struct Chamber {
 }
 
 impl Chamber {
-    fn new(room: f64) -> Chamber {
-        Chamber { air: room, walls: room, room, bed: room, time: 0.0, fan: 0.0, auto: None }
+    fn new(data: &'static Enclosure, room: f64) -> Chamber {
+        Chamber { data, air: room, walls: room, room, bed: room, time: 0.0, fan: 0.0, auto: None }
     }
 
     fn fan(&self) -> f64 {
@@ -717,11 +701,11 @@ impl Chamber {
     fn go_to(&mut self, time: f64) {
         while time - self.time > 1e-6 {
             let dt = (time - self.time).min(5.0);
-            let out = X1C.fan_flow * self.fan();
-            let last = self.room + (X1C.from_plate * (self.bed - self.room).max(0.0) + X1C.from_printer) / (1.0 + out);
-            let goal = last + X1C.from_walls * (self.walls - last);
-            self.air += (goal - self.air) * (1.0 - (-dt * (1.0 + out) / X1C.air_time).exp());
-            self.walls += (last - self.walls) * (1.0 - (-dt / X1C.walls_time).exp());
+            let out = self.data.fan_flow * self.fan();
+            let last = self.room + (self.data.from_plate * (self.bed - self.room).max(0.0) + self.data.from_printer) / (1.0 + out);
+            let goal = last + self.data.from_walls * (self.walls - last);
+            self.air += (goal - self.air) * (1.0 - (-dt * (1.0 + out) / self.data.air_time).exp());
+            self.walls += (last - self.walls) * (1.0 - (-dt / self.data.walls_time).exp());
             self.time += dt;
         }
     }
@@ -752,7 +736,7 @@ impl Run<'_> {
         let mut r = Rates { solid: 0.125, air: to_air(TO_STILL_AIR), still: to_air(TO_AIR_BELOW), chamber: 0.0, bed: 25.0 };
         let (mut nozzle, mut plastic) = (220.0, 0.0);
         let (mut waits, mut clock) = (0.0, None::<f64>);
-        let mut chamber = Chamber::new(self.o.room);
+        let mut chamber = Chamber::new(&self.lim.printer().enclosure, self.o.room);
         let (mut sum, mut printing, mut low, mut high) = (0.0, 0.0, f64::MAX, f64::MIN);
         let began = std::time::Instant::now();
         found.beads = vec![(0.0, 0.0); self.prog.events.len()];
@@ -1130,7 +1114,7 @@ mod tests {
     }
 
     fn air(bed: f64, room: f64, auto: bool, hours: f64) -> f64 {
-        let mut c = Chamber::new(room);
+        let mut c = Chamber::new(&crate::printers::first().enclosure, room);
         c.bed = bed;
         c.auto = auto.then_some((35.0, 40.0));
         c.go_to(hours * 3600.0);
@@ -1149,7 +1133,7 @@ mod tests {
     /// Our printer, 2026-12-19: ABS, plate 90 °C, no chamber fan. Minutes and the temperature that the printer reported.
     #[test]
     fn chamber_like_our_print() {
-        let mut c = Chamber::new(23.0);
+        let mut c = Chamber::new(&crate::printers::first().enclosure, 23.0);
         (c.air, c.bed) = (28.0, 90.0);
         for (minutes, measured) in [(6.0, 33.0), (12.0, 36.0), (18.0, 38.0), (24.0, 39.0), (30.0, 40.0), (39.0, 41.0)] {
             c.go_to(minutes * 60.0);
@@ -1162,7 +1146,7 @@ mod tests {
         let (auto, off) = (air(55.0, 23.0, true, 4.0), air(55.0, 23.0, false, 4.0));
         assert!((35.0..37.0).contains(&auto) && off > auto + 2.0, "{auto} {off}");
         assert!(air(55.0, 23.0, false, 0.1) < off - 10.0);
-        let mut c = Chamber::new(23.0);
+        let mut c = Chamber::new(&crate::printers::first().enclosure, 23.0);
         (c.bed, c.fan) = (100.0, 1.0);
         c.go_to(4.0 * 3600.0);
         assert!(c.air < air(100.0, 23.0, false, 4.0) - 10.0);

@@ -6,26 +6,20 @@ usage: python3 config.py                             show what is loaded and eve
 
 Every other script reads the file through load().
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
-import difflib, os, re, tomllib
+import environment
+environment.newer_python()
+import difflib, os, re, sys, tomllib
+
+import printers
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 PATH = os.path.join(ROOT, 'config.toml')
-SIZES = (0.2, 0.4, 0.6, 0.8)
 HARDNESS = {'brass': 2, 'stainless_steel': 20, 'hardened_steel': 55, 'tungsten_carbide': 85}
-PLATES = ('Cool Plate', 'Engineering Plate', 'High Temp Plate', 'Textured PEI Plate', 'Supertack Plate')
 CODE_SOURCES = ('keychain', 'env', 'bambu-studio', 'off')
 SLIDERS = ('speed', 'quality', 'strength')
 COLOURS = ('match', 'any')
 MINUTES = {'hotend': 10, 'filament': 2, 'plate': 1}
 SIMULATOR_MINUTES = 30      # limit for one run of the accurate mode
-SLOT = re.compile(r'[A-Z][1-4]|HT-[A-H]|EXT')
 FILAMENT_KEYS = {'id', 'name', 'color', 'hex', 'clear', 'grams', 'spools', 'code', 'note'}
 
 
@@ -48,13 +42,13 @@ def _only(d, known, where):
     return d
 
 
-def _hotends(rows):
+def _hotends(rows, sizes):
     ends, seen = [], set()
     for h in rows:
         _only(h, ('diameter', 'material'), 'a hot end')
         n = h.get('diameter')
-        if n not in SIZES:
-            raise ConfigError(f'hot end diameter {n!r} is not one of {", ".join(map(str, SIZES))}')
+        if n not in sizes:
+            raise ConfigError(f'hot end diameter {n!r} is not one of {", ".join(map(str, sizes))}')
         if n in seen:
             raise ConfigError(f'the {n} mm hot end is listed twice')
         m = h.get('material')
@@ -93,7 +87,7 @@ def unknown_id(i, ids):
     return f'there is no filament "{i}" in the inventory' + (f'; did you mean {" or ".join(near)}?' if near else '')
 
 
-def _loaded(d, hotends, plates, filaments):
+def _loaded(d, hotends, plates, filaments, slot):
     sizes = [h['diameter'] for h in hotends]
     out = {'hotend': d.get('hotend'), 'plate': d.get('plate') or None, 'slots': {}}
     if out['hotend'] is not None and out['hotend'] not in sizes:
@@ -104,7 +98,7 @@ def _loaded(d, hotends, plates, filaments):
         if k in ('hotend', 'plate'):
             continue
         s = k.upper()
-        if not SLOT.fullmatch(s):
+        if not slot.fullmatch(s):
             raise ConfigError(f'"{k}" in [loaded] is not hotend, plate or a slot (A1 to A4, EXT)')
         if v and v not in filaments:
             raise ConfigError(f'{s}: ' + unknown_id(v, filaments))
@@ -126,17 +120,21 @@ def parse(d):
         raise ConfigError("remove address from config.toml; the printer's address now belongs in the Mac keychain: "
                           'security add-generic-password -U -s gcode-optimizer -a printer-address -w')
     _only(p, ('model', 'access_code_from'), '[printer]')
-    out = {'model': p.get('model', 'Bambu Lab X1 Carbon'), 'access_code_from': p.get('access_code_from', 'keychain')}
+    try:
+        known = printers.find(p.get('model', printers.FIRST))
+    except printers.UnknownPrinter as e:
+        raise ConfigError(e)
+    out = {'model': known.name, 'access_code_from': p.get('access_code_from', 'keychain')}
     if out['access_code_from'] not in CODE_SOURCES:
         raise ConfigError('access_code_from must be one of: ' + ', '.join(CODE_SOURCES))
     inv = _only(d.get('inventory', {}), ('hotends', 'plates', 'filaments'), '[inventory]')
-    out['hotends'] = _hotends(inv.get('hotends', []))
+    out['hotends'] = _hotends(inv.get('hotends', []), known.sizes)
     out['plates'] = list(inv.get('plates', []))
     for x in out['plates']:
-        if x not in PLATES:
-            raise ConfigError(f'plate "{x}" is not one of: ' + ', '.join(PLATES))
+        if x not in known.plates:
+            raise ConfigError(f'plate "{x}" is not one of: ' + ', '.join(known.plates))
     out['filaments'] = _filaments(inv.get('filaments', []))
-    out['loaded'] = _loaded(_only(d.get('loaded', {}), d.get('loaded', {}), '[loaded]'), out['hotends'], out['plates'], out['filaments'])
+    out['loaded'] = _loaded(_only(d.get('loaded', {}), d.get('loaded', {}), '[loaded]'), out['hotends'], out['plates'], out['filaments'], known.slot)
     df = _only(d.get('defaults', {}), SLIDERS + ('colours',), '[defaults]')
     out['defaults'] = {k: slider(k, df.get(k, 50)) for k in SLIDERS}
     out['colours'] = df.get('colours', 'match')
@@ -156,14 +154,17 @@ def parse(d):
 
 
 def load(path=None):
+    """The checked config.toml. Its printer is then the one that printers.now() gives."""
     path = path or PATH
     if not os.path.exists(path):
         raise ConfigError(f'{path} is missing')
     try:
         with open(path, 'rb') as f:
-            return parse(tomllib.load(f))
+            out = parse(tomllib.load(f))
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f'{path}: {e}')
+    printers.select(out['model'])
+    return out
 
 
 # ---------------------------------------------------------------- recording a swap
@@ -177,7 +178,7 @@ def changes(pairs):
         k, eq, v = p.partition('=')
         k, v = k.strip(), v.strip().strip('"')
         k = k.lower() if k.lower() in ('hotend', 'plate') else k.upper()
-        if not eq or (k not in ('hotend', 'plate') and not SLOT.fullmatch(k)):
+        if not eq or (k not in ('hotend', 'plate') and not printers.now().slot.fullmatch(k)):
             raise ConfigError(f'"{p}" is not hotend=SIZE, plate=NAME or SLOT=FILAMENT (such as A4=pla-red)')
         if k == 'hotend':
             try:
@@ -199,7 +200,7 @@ def humidity(pairs):
             continue
         k, eq, v = p.rpartition('=')
         k, v = k.strip().upper(), v.strip().lower()
-        if eq and not SLOT.fullmatch(k):
+        if eq and not printers.now().slot.fullmatch(k):
             raise ConfigError(f'"{k}" is not a slot (such as A4 or EXT)')
         try:
             n = HUMIDITY[v] if v in HUMIDITY else float(v)
@@ -214,7 +215,7 @@ def humidity(pairs):
 def apply(cfg, new):
     """A copy of the config as if `new` (from changes()) were on the printer."""
     d = {'hotend': cfg['loaded']['hotend'], 'plate': cfg['loaded']['plate'], **cfg['loaded']['slots'], **new}
-    return dict(cfg, loaded=_loaded(d, cfg['hotends'], cfg['plates'], cfg['filaments']))
+    return dict(cfg, loaded=_loaded(d, cfg['hotends'], cfg['plates'], cfg['filaments'], printers.now().slot))
 
 
 def record(new, path=None):

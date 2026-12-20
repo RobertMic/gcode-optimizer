@@ -8,7 +8,7 @@
 
 use crate::config::Limits;
 use crate::machine::{Event, Move, MoveKind, Program};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum Model {
@@ -18,7 +18,8 @@ pub enum Model {
     Naive,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+/// How fast the nozzle and the plate become warm and cold (°C/s), and the room (°C).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Thermal {
     pub nozzle_heat: f64,
     pub nozzle_cool: f64,
@@ -28,9 +29,9 @@ pub struct Thermal {
 }
 
 impl Default for Thermal {
-    /// Rough X1C rates (°C/s). Only used for the optional "with heating waits" figure.
+    /// The default printer. Only used for the optional "with heating waits" figure.
     fn default() -> Self {
-        Thermal { nozzle_heat: 3.0, nozzle_cool: 1.5, bed_heat: 0.5, bed_cool: 0.05, ambient: 25.0 }
+        crate::printers::first().heating
     }
 }
 
@@ -371,7 +372,7 @@ mod tests {
     use crate::machine::{interpret, InterpOptions};
 
     fn total(g: &str, model: Model) -> f64 {
-        let lim = Limits::x1c_02();
+        let lim = Limits::of(crate::printers::first(), 0.2);
         let p = interpret(g, &lim, &InterpOptions::default());
         plan(&p, &lim, &model, None).total
     }

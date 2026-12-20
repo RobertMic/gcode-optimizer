@@ -56,7 +56,7 @@ jobs:
           path: |
             verifier/target/release/gbench
             verifier/target/release/gopt
-          key: verifier-bins-${{ runner.os }}-${{ hashFiles('verifier/Cargo.toml', 'verifier/Cargo.lock', 'verifier/src/**') }}
+          key: verifier-bins-${{ runner.os }}-${{ hashFiles('verifier/Cargo.toml', 'verifier/Cargo.lock', 'verifier/src/**', 'materials/**', 'printers/**') }}
       - name: Build gbench and gopt
         run: |
           if [ ! -x verifier/target/release/gbench ] || [ ! -x verifier/target/release/gopt ]; then

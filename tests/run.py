@@ -9,13 +9,10 @@ usage: python3 tests/run.py --quick          the cheap tests: nothing is sliced,
 Outside GitHub the last three are refused. --yes-the-meat-bag-said-its-ok runs them here anyway. They use all processor
 cores for minutes. An assistant may add it only if the user said so in the same conversation.
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+import environment
+environment.newer_python()
 import glob, os, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -95,7 +92,7 @@ def main():
             jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
         if arg in ('', '--quick'):
             jobs += [(t, *py(t)) for t in files(arg == '--quick')]
-            path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
+            path = environment.path()
             if shutil.which('cargo', path=path):
                 jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))
             else:

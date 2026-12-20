@@ -8,7 +8,7 @@
 
 use crate::config::{EmbeddedConfig, Limits};
 use crate::machine::{Event, Move, MoveKind, Program, Section};
-use crate::planner::{Thermal, Timing};
+use crate::planner::Timing;
 use crate::report::Report;
 use crate::risks::{Facts, Ground, Touch, Watch};
 use crate::shape::Moved;
@@ -606,7 +606,7 @@ impl<'a> Run<'a> {
         let mut map = Map::new(prog, self.lim.space.size);
         let mut path = Path { id: 0, on_something: true, start: 0 };
         let (mut now, mut target) = (25.0f64, 0.0f64);
-        let rates = Thermal::default();
+        let rates = self.lim.printer().heating;
         for (i, ev) in prog.events.iter().enumerate() {
             match ev {
                 Event::Temp { target: t, wait, bed: false, .. } => {

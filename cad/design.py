@@ -38,8 +38,8 @@ from PIL import Image, ImageDraw
 import config
 import models
 import overhangs
+import printers
 
-MAX_SIZE = 250                  # mm per side, as in the optimize-3d-print skill
 TOUCH = 1e-3                    # mm³ of overlap that is only rounding
 COLOURS = ['#E0762F', '#3F7FBF', '#5FA04E', '#B8A03A']
 GHOST = '#9AA3AD'
@@ -331,7 +331,8 @@ def coloured(group, colours):
 def run(path, pairs=(), out=None, hotend=None, pictures=True):
     m = load(path)
     p = values(m, pairs)
-    hotend = hotend or config.load()['loaded']['hotend']
+    cfg = config.load()         # it also selects the printer
+    hotend = hotend or cfg['loaded']['hotend']
     parts = coloured(m.build(p), COLOURS)
     others = coloured(m.others(p) if hasattr(m, 'others') else {}, [GHOST, '#C9B27C', '#7C8FA3'])
     c = Checks()
@@ -353,7 +354,7 @@ def run(path, pairs=(), out=None, hotend=None, pictures=True):
     onto = Pos(-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2])
     printed = [(n, col, *mesh(onto * b)) for n, col, b in turned]
     size = [h - l for l, h in zip(low, high)]
-    c.that('fits the printer', max(size) <= MAX_SIZE, ' x '.join(f'{s:.1f}' for s in size) + f' mm as printed (at most {MAX_SIZE} per side)')
+    c.that('fits the printer', printers.now().fits(size), ' x '.join(f'{s:.1f}' for s in size) + ' mm as printed (at most {:g} x {:g} x {:g})'.format(*printers.now().model_size))
     wall = getattr(m, 'MIN_WALL', 2 * hotend)
     for n, _, v, f in printed:
         faces = [tuple(int(i) for i in t) for t in f]

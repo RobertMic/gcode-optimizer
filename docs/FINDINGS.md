@@ -20,7 +20,8 @@ The first experiments are in README.md; the specification of the simulator is do
   - `accurate` mode: steps 6 (heat) and 7 (shrinkage, gravity, force of the nozzle) are done. Steps 8 to 12 of the spec are not started.
   - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done. Steps 9 to 12 of the spec are not started.
   - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done, and the page (step 10).
-    Step 9: the parts and the predictions are ready in [TEST_PARTS.md](TEST_PARTS.md), but only the user can print them. ABS can be first. PLA waits for a new plate.
+    Step 9: the parts and the predictions are ready in [TEST_PARTS.md](TEST_PARTS.md), but only the user can print them. The user will not print ABS for a while (2026-12-20), and PLA waits
+    for a new plate. So do not wait for step 9: go on with steps 11 and 12, and call the limits estimates until a part is measured.
     Put the measurements in its table, then correct the limits. Steps 11 and 12 of the spec are not started.
     Step 11 sends a candidate model to CI. Step 12 puts the values of the printer in one place.
   - Do not change a limit (`LIFT`, the soft layer, the sag) without a measurement of a test part.
@@ -37,6 +38,8 @@ The first experiments are in README.md; the specification of the simulator is do
   - Bambu Studio has `filament_shrink` for each filament. The installed profiles leave it at 100%, so nothing corrects for ABS.
   - It needs one measured ABS part: a bar of 100 mm, pins and holes.
 - The user wants to merge `simulator-accurate` only when the `accurate` mode is complete (2026-12-19).
+  Until then, these docs are only on that branch, and a session that starts from `main` does not see them. On 2026-12-20 `main` was 15 commits ahead, with conflicts
+  in the develop skill, `docs/CI.md`, this file, `docs/findings/simulator.md` and `tests/run.py`. Keep both sides of each.
 - `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
 
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.

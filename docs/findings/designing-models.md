@@ -76,7 +76,11 @@ Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pi
 
 - Solid PLA, 4 mm thick, flat on the plate, no support. With strength 100, quality 80, speed 5, the 0.4 (0.12 mm) and 0.6 (0.18 mm) hot ends
   have the same strength score (91). The 0.4 gives quality 84 in place of 74, and takes 30 minutes in place of 24.
-- A 2.4 mm slot is 2.40 mm wide in the G-code of both hot ends. The printed width is not measured yet: write it here.
+- A 2.4 mm slot is 2.40 mm wide in the G-code of both hot ends. Nobody measured the printed width.
+- Printed on 2026-12-20: three pieces, 0.4 hot end, 0.12 mm layers, 6 walls, 100% infill, outer brim, High Temp Plate. One in Bambu PLA Sparkle,
+  then one in Bambu PLA Silk and one in PolySonic PLA on one plate. The user says that all three are "great". The 2.4 mm slot takes the flat end
+  of a tube that also goes into a metal slot of about 2.2 mm. So 2.4 mm works for that end in these three plastics. Its thickness is not
+  measured (the model uses 1.8 mm), so do not use this as a value for a gap on each side. How long the tool lasts is not known.
 - Copies: a second script loads the first one with `design.load` and puts the bodies side by side, with one colour for each. The tool then reorders
   the plate: three colours on three parts needed 4 filament changes. Give each part its colour in both scripts, or the copies get random colours.
 - Ask which dimension is wrong before you change one. "It does not fit" was the length of the slot, not its width.

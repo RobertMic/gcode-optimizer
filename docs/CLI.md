@@ -26,11 +26,37 @@ The default output stays in `prints/<model>/`.
 | `--filament "NAME"` | One preset for everything |
 | `--humidity wet` / `A4=60` | Humidity (%) of the air where the spools were: 0 to 100, `dry` (10), `normal` (50) or `wet` (90), for all or per slot. Default: what the AMS measured in %. An AMS that sends only a level from 1 to 5 gives 50% and a warning |
 | `--keep wall_loops,layer_height` | Leave these project settings alone |
+| `--lock FILE` `--lock-z LOW:HIGH` | One region of the model, in mm above the plate, gets the exact settings of an earlier print. See “The same fit again” below |
 | `--plate N` `--out DIR` | Plate (1); output folder (`prints/<model>`) |
 | `--tries N` `--time-limit SEC` | Search effort (45 settings, 90 s) |
 | `--open` | Open the result in Bambu Studio, unless there is a question |
 
 Exit 0: done. Exit 1: the last line is `{"error": ..., "warnings": [...]}`. Exit 2: wrong options.
+
+### The same fit again: `--lock`
+
+Print a small test piece first. When it fits, save its settings, and use them in the full part:
+
+```bash
+python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z 2:8
+```
+
+```bash
+python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strength 0 --lock projects/TEST.lock.json --lock-z 20:26
+```
+
+- `--z` is where the fit surface is in the test piece, `--lock-z` where it is in the part. They can be different. `3:` means all above 3 mm.
+- The region gets the layer height, line widths, speeds, walls, infill and accelerations of the lock. The sliders decide the rest.
+- The region applies to the full width of the plate. It starts exactly at LOW: the layers directly below become thinner if necessary.
+  It ends with a full layer, at or above HIGH.
+- Bambu Studio has only one value per print for some settings (wall generator, wall order, hole and contour compensation, seam and others).
+  These come from the lock for the full print. `lock.whole_print` in the report lists the changed ones.
+- The run stops if the lock does not go with the print: another hot end, another filament or other filament values, a raft, layer heights
+  that the project sets for some parts, or no walls in the region. The lock wins over `--keep`.
+- Read `lock.differences` in the report. A part with longer layers cools for a different time, and no setting can make that equal.
+- A lock can be saved again from a print that was made with a lock. It is the same lock.
+
+[REGIONS_SPEC.md](REGIONS_SPEC.md) says why it works this way.
 
 ### Body and support settings
 
@@ -78,6 +104,7 @@ it looks close enough to it; clear passes only for clear. An STL without a colou
 | `detail_kept`, `detail_compared_with` | Detail left in the worst areas, 0 to 1, and against which slice. It scores edges and can miss lost strokes: see `lost_strokes` |
 | `lost_strokes` | Fine strokes of that slice that this file does not have: `lost_count`, `lost_mm2`, `lost_share` (of `detail_mm2`) and the five `largest` with bed `bounds_mm` and `area_mm2`. Only a warning, not part of the score. It does not find gaps that wider lines fill: use `look.py` |
 | `detail_regions` | Up to five 5 mm squares with the most changed edge samples. Each gives bed `bounds_mm`, a `description` and counts for `missing`, `extra`, `height` and `colour` |
+| `lock` | null, or the locked region: `name`, `asked_z`, the real `z`, `bands` of layer heights, `whole_print` (settings changed for the full print), `measured` values and `differences` from the print that the lock came from (null if the lock has no measured values) |
 | `body`, `brim_type`, `brim_width` | Resolved preset and brim settings. Width is in mm and only applies when a brim is printed |
 | `support` | Requested `mode`, scan `recommendation` (none, plate, everywhere or unknown), `reason` if unavailable, project `enabled`, `type`, `plate_only`, sliced `volume_mm3` and `regions` |
 | `hotend`, `plate_type`, `layer_height`, `walls`, `infill`, `sliders`, `settings_changed` | What was chosen |
@@ -229,6 +256,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `scripts/config.py loaded hotend=0.4 A4=pla-jade-white` | Records a swap the user made |
 | `scripts/look.py LEFT [RIGHT] [--out DIR] [--crop X,Y,W,H] [--spots N] [--plate N]` | Draws one print or compares two; says how much detail is missing |
 | `scripts/measure.py PRINT... [--box=X0,Y0,Z0,X1,Y1,Z1] [--gap MM] [--plate N]` | Measures pins, walls and gaps in the G-code; compares a full part with a fit test that was good |
+| `scripts/lock.py save PRINT LOCK.json [--z LOW:HIGH] [--plate N]` | Saves the settings that decide a fit, for `--lock`. `show LOCK.json` prints them. `compare PRINT PRINT --z LOW:HIGH [--z LOW:HIGH]` shows what is different in a region |
 | `scripts/make_print.py PROJECT.3mf OUT.gcode.3mf [--plate N] [--gopt "ARGS"] [--tip MM] [--strict]` | Slice, reorder, check, package with the project's own settings |
 | `scripts/represet.py PROJECT.3mf MACHINE PROCESS FILAMENT` | Prints the overrides that move a project to other presets |
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |

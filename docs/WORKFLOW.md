@@ -214,6 +214,7 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 | `--filaments project` | Use the project's own filaments, not what is loaded |
 | `--filament "NAME"` | One preset for everything |
 | `--keep wall_loops,layer_height` | Leave these settings of the project alone |
+| `--lock FILE`, `--lock-z 3:12` | Give one region the settings of an earlier print, so that it fits the same ([how](CLI.md#the-same-fit-again---lock)) |
 | `--humidity wet` | The spools were in humid air. Also `dry`, `normal`, a percentage, or one slot: `A4=60`. Without it: the percentage from the AMS, or 50% if the AMS sends none |
 | `--plate N`, `--out DIR`, `--tries N` | Which plate, where to, how many settings to try (45) |
 

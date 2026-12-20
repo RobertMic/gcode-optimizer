@@ -106,6 +106,8 @@ If the hot end or the layer height is not that of the good test fit, compare the
 python3 scripts/measure.py prints/TEST/TEST.gcode.3mf prints/NAME/NAME.gcode.3mf --box=X0,Y0,Z0,X1,Y1,Z1
 ```
 
+To give the region of the fit the same settings as the test, use a lock (`--lock` in the optimize-3d-print skill).
+
 A difference in the fit of more than about 0.2 mm is a reason to print the test again. After the print, ask how it fits and write it down.
 
 ## Packages

@@ -30,3 +30,15 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - **Two slices of one model are not exactly equal.** On 2026-12-19 three GitHub machines sliced `boarding_pass.3mf` with the same settings:
   3h44m14s, 3h44m15s and 3h44m18s, with the same quality and strength. The gain of one variant differed by up to 12 s. Do not trust a smaller gain from one slice.
 - A copy from `scripts/anonymize.py` slices the same as its original, within this difference (`boarding_pass.3mf`, the first two times above).
+
+## Settings for a part of the height (source of 02.08, read 2026-12-19)
+
+- `Metadata/layer_config_ranges.xml` gives a range of Z its own settings: `<object id="N">` with N = position of the object in the
+  model from 1, then `<range min_z max_z>` with `<option opt_key="...">`. It accepts `layer_height` and each setting that Bambu keeps per
+  region (walls, speeds, infill, shells). It ignores settings of the object or the print, such as wall generator, wall order and accelerations.
+- A part with its own value wins over a range. A range wins over the object.
+- The slicer gives a layer the height of the range at its middle. A layer does not stop at the edge of a range. Thus `lock.py` calculates
+  thinner layers below the region, so that a layer ends exactly there.
+- Accelerations are in the G-code as `M204 S`, only when the value changes. First layer, outer wall (also overhang wall), inner wall, top
+  surface and sparse infill have their own; all other lines use `default_acceleration`. A value of 0 means the default. Short travel has its own value.
+  `lock.py` writes these lines again in the region. Tried on a cached slice: no other line changed, checks C1 to C10 passed.

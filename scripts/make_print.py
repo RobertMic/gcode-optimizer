@@ -172,11 +172,13 @@ def reorder(src, work, tip=None, gopt='--smart-hop', log=print):
     return src, base['report'], base, why
 
 
-def build(project, out, plate=1, gopt='--smart-hop', tip=None, strict=False, log=print):
-    """Returns {'seconds', 'seconds_with_heating', 'slicer_seconds', 'reordered', 'why_not', 'changes', 'report', 'failed', 'gcode'}."""
+def build(project, out, plate=1, gopt='--smart-hop', tip=None, strict=False, log=print, edit=None):
+    """`edit(path)`: changes the slicer's G-code before everything else, see lock.py. Returns {'seconds', 'seconds_with_heating', 'slicer_seconds', 'reordered', 'why_not', 'changes', 'report', 'failed', 'gcode'}."""
     work = tempfile.mkdtemp(prefix='make_print_')
     try:
         src = slice_project(project, work, plate, 'sliced.gcode.3mf')
+        if edit:
+            edit(src)
         skel = os.path.join(work, 'sliced.gcode.3mf')
         final, rep, base, why = reorder(src, work, tip, gopt, log)
         hit = failed(base) if why else {}       # a reordered file passed every check; the slicer's own can still fail

@@ -196,6 +196,7 @@ scripts/
   bambu.py       where Bambu Studio is (Mac path, or two environment variables)
   bambu_hook.py  the same reordering, run by Bambu Studio itself after "Slice plate"
   look.py        two prints side by side from above, and how much detail is missing
+  lock.py        saves the settings of a good fit, to use them in one region of the next print
   measure.py     sizes of pins, walls and gaps in the G-code, to compare a part with its fit test
   algorithms.py  the algorithms that can make a print faster, each with a name and a version
   compare.py     which of them help a print: each alone, then together; writes a record

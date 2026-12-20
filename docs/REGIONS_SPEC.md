@@ -128,7 +128,7 @@ Bambu's limits for the machine and the filament apply in each region. No check b
 
 | Stage | Content | State |
 |---|---|---|
-| 1 | Lock file, ranges of Z, local speed and acceleration, fit match | In work |
+| 1 | Lock file, ranges of Z, local speed and acceleration, fit match | Built (2026-12-19): `scripts/lock.py`, `--lock`. No real part is printed with it yet |
 | 2 | Method A: flat joint, then fingers. Measure the time. Correct `gopt` as in section 5 | |
 | 3 | Method C, only if the fingers are not good enough | |
 | 4 | Mixed priming: infill and pads first, then towers | |

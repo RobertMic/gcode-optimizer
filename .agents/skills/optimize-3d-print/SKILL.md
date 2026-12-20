@@ -85,6 +85,16 @@ rest of the inventory. `--open` shows the result in Bambu Studio, unless there i
 Other options: `--filament "NAME"` (ignore what is loaded), `--filaments project` (keep the project's own),
 `--keep wall_loops,layer_height` (leave these project settings alone), `--plate N`, `--out DIR`.
 
+**If a part of the model must fit something, and a test piece was printed and fits:** do not trust equal sliders, they can
+choose other layers and speeds. Lock the region:
+
+1. `python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z LOW:HIGH`, with the heights of the fit surface in the test piece.
+2. Add `--lock projects/TEST.lock.json --lock-z LOW:HIGH`, with the heights of the same surface in this model. Suggest the region
+   yourself from the model (pins, holes, threads, snap fits), add about 1 mm above and below, and tell the user which heights you chose.
+3. Tell the user each entry of `lock.differences` and `lock.whole_print` in the report.
+
+Use the same spool, plate and drying as for the test piece. Details: docs/CLI.md, “The same fit again”.
+
 ## 4. If there is a `question`, ask it
 
 The last line of output is JSON. When `question` is not null, other parts from the user's inventory would print

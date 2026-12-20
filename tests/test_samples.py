@@ -11,6 +11,8 @@ from helpers import loaded, shop, slot
 import autoprint as ap
 import config
 import filaments
+import lock
+import measure
 import models
 import printer
 import represet
@@ -321,6 +323,35 @@ class Odd(Pipeline):
                 self.assertEqual((area['bridge_mm'], area['removal']), (None, 'below'))
                 self.assertEqual((r['support']['enabled'], area['support_z_mm'] is not None), (expected, expected))
                 self.assertEqual('turns support off' in ' '.join(r['warnings']), not expected)
+
+    def test_a_region_keeps_the_settings_of_an_earlier_print(self):
+        """A small test piece for quality, then a faster print of a taller part with the same settings in one region.
+        The region starts at 5.1 mm, where no normal layer ends."""
+        small = helpers.write_stl(self.out('fit.stl'), *helpers.box(0, 0, 0, 30, 30, 6))
+        part = helpers.write_stl(self.out('part.stl'), *helpers.box(0, 0, 0, 30, 30, 14))
+        test = run(small, '--want', 'quality', '--decline', 'all', out=self.out('o_fit'), tries=3)
+        file = self.out('fit.lock.json')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(lock.main(['save', test['print_file'], file, '--z', '2:5']), 0)
+        speed = ('--speed', '100', '--quality', '0', '--strength', '0', '--decline', 'all')
+        free = run(part, *speed, out=self.out('o_free'), tries=3)
+        r = run(part, *speed, '--lock', file, '--lock-z', '5.1:9', out=self.out('o_lock'), tries=3)
+        self.check_package(r)
+        k = r['lock']
+        self.assertEqual(k['z'][0], 5.1); self.assertGreaterEqual(k['z'][1], 9)
+        want = lock.load(file)['measured']
+        for role in 'Outer wall', 'Inner wall':
+            for what in 'layer_height', 'line_width', 'acceleration':
+                self.assertAlmostEqual(k['measured'][role][what], want[role][what], 2, f'{role} {what}')
+        g = measure.read(r['print_file'], 1)
+        above, same = (lock.seen(x, (10, 14)) for x in (g, measure.read(free['print_file'], 1)))
+        self.assertEqual(above['Outer wall']['acceleration'], same['Outer wall']['acceleration'], 'the rest is for speed')
+        self.assertNotEqual(above['Outer wall'], want['Outer wall'])
+        self.assertIn('## Locked settings', open(os.path.join(os.path.dirname(r['print_file']), 'report.md')).read())
+        # the lock also comes back out of this print, and another hot end is refused
+        self.assertEqual(lock.save(g)['region'], lock.load(file)['region'])
+        with self.assertRaisesRegex(ap.Failed, 'is for the 0.4 mm hot end'):
+            run(part, *speed, '--lock', file, '--lock-z', '5.1:9', rack=dict(RACK, hotend=0.6), out=self.out('o_wrong'), tries=1)
 
     def test_strength_with_kept_settings(self):
         p = self.edit('kept', dict(wall_loops='3', sparse_infill_density='21%', brim_type='no_brim'))

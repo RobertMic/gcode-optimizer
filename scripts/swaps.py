@@ -163,6 +163,28 @@ def loaded_pick(model, slots, hotends, plate, sliders=None):
         raise filaments.NoFilament(f'{e}: ' + '; '.join(why) if why else str(e))
 
 
+def wrong_plate(pick, hotends, plate, owned):
+    """What to tell the user when one of these spools must not be printed on the loaded plate: which spool, and the plate
+    to put on. None: the plate is right, or nobody knows which one is loaded. Only the user changes the plate."""
+    def forbidden(s, x):
+        found = []
+        for h in hotends:
+            for look in (filaments.find, filaments.makeshift):
+                try:
+                    found.append(filaments.preset(look(s, h['diameter'])[0])[0]); break
+                except filaments.NoFilament:
+                    pass
+        return bool(found) and not any(filaments.plate_ok(p, x) for p in found)
+    spools = list({filaments.title(s): s for s in pick}.values())
+    bad = [filaments.title(s) for s in spools if forbidden(s, plate)]
+    if not bad:
+        return None
+    good = [x for x in owned if not any(forbidden(s, x) for s in spools)]
+    return f"{' and '.join(bad)} must not be printed on the {plate}, which is loaded. " + (
+        f"Put on the {' or the '.join(good)} by hand, then run this again with --use 'plate={good[0]}'" if good
+        else 'No other plate in the inventory is right: use another filament')
+
+
 def why_not_asked(model, slots, hotend, plate):
     """Why the loaded spools of the kind that the user asked for cannot be used on this hot end and plate."""
     why = []

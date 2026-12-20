@@ -81,8 +81,8 @@ Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pi
   then one in Bambu PLA Silk and one in PolySonic PLA on one plate. The user says that all three are "great". The 2.4 mm slot takes the flat end
   of a tube that also goes into a metal slot of about 2.2 mm. So 2.4 mm works for that end in these three plastics. Its thickness is not
   measured (the model uses 1.8 mm), so do not use this as a value for a gap on each side. How long the tool lasts is not known.
-- Copies: a second script loads the first one with `design.load` and puts the bodies side by side, with one colour for each. The tool then reorders
-  the plate: three colours on three parts needed 4 filament changes. Give each part its colour in both scripts, or the copies get random colours.
+- Copies: use `--copies gold,white` of `autoprint.py` (since 2026-12-20), not a second script. Before that, a second script
+  loaded the first one with `design.load` and put the bodies side by side. The tool reordered the plate: three colours on three parts needed 4 filament changes.
 - Ask which dimension is wrong before you change one. "It does not fit" was the length of the slot, not its width.
 
 ## Other ways (read on the web, 2026-12-19; not tried)

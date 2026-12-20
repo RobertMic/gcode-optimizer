@@ -23,6 +23,7 @@ class Printer:
         self.slot = re.compile(data['slots']['pattern'])
         self.bed = tuple(data['space']['size'][:2])
         self.model_size = tuple(data['space']['model'])     # the largest model that we accept
+        self.excluded = tuple(data['space']['excluded'])    # x0, y0, x1, y1: the corner where nothing can be printed
         self.max_speed = min(data['motion']['speed'][:2])
         self.max_accel = min(data['motion']['acceleration'][:2])
 

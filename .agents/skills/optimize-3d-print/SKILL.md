@@ -66,6 +66,12 @@ Colours are matched unless the user says otherwise, and are not traded for speed
 | "A white box" | `--colours white` (STL: `box.stl:white`) |
 | "Red lid, black base" | `--colours` with one per colour of the model, in the model's order |
 | "Colour doesn't matter", "I just need it strong" | `--colours any` |
+| "Four of them" | `--copies 4` |
+| "One in gold and one in white" | `--copies gold,white`, with one colour for each copy; `gold,gold,white` for two in gold |
+
+Use `--copies`, not a second model with the parts side by side: only then does each brim get the colour of its copy. If the run stops
+because the copies do not fit, tell the user how many fit, and ask how to divide them. For a spool with a special look (Silk, Sparkle),
+check in `filaments` that the report chose it.
 
 Someone who asks only for strength may still want a colour: use `any` only when they say colour does not matter, or
 ask. If the model has no colour and it is plainly something they will look at, ask which colour.
@@ -148,6 +154,16 @@ keeps its old file. So do not assume that the first window, or the first process
 - Tell the user which title to look for, and which old windows hold another file. They could print the wrong one.
 - Close only a duplicate that you started, by its PID. The other windows are the user's.
 
+### The plate
+
+Some filaments must not be printed on some plates. The tool never changes the plate, and neither do you: the user does it by hand.
+
+- The error `WRONG PLATE` stops the run before it slices. Tell the user which filament is not for the loaded plate and which plate to put on. Wait until
+  they say that it is on the printer. Then run again with the `--use 'plate=...'` from the message.
+- The warning `WRONG PLATE` comes with a file: the tool used another loaded spool. Say this first, with the spool that it used. Ask if the user
+  wants to change the plate or to keep this file.
+- If the user says that a plate is damaged, do not write it into `config.toml`. Leave that plate out of what you suggest.
+
 ## 4. If there is a `question`, ask it
 
 The last line of output is JSON. When `question` is not null, other parts from the user's inventory would print
@@ -215,6 +231,8 @@ in Preview. Nearby paths alone cannot establish complete coverage.
 | `could not read the printer` | It used `[loaded]` in `config.toml`. Say so and ask the user to check the slots. |
 | `config.toml says ..., but ...` | The entry is wrong: the slot has a Bambu tag of another spool, has no tag, or is empty. Tell the user. For a changed Bambu spool or an empty slot, offer `python3 scripts/printer.py --save`. |
 | `change the setting on the printer` | The type that is set for the slot is not the type of the spool. Tell the user to change it on the printer, or to select the slot by hand in Bambu Studio. |
+| `WRONG PLATE` | The filament must not be printed on the loaded plate. See “The plate” in step 3. |
+| `copies of ... do not fit on the plate` | Tell the user how many fit. Ask how to divide them between prints. |
 | `too coarse for this model` | The fitted hot end cannot draw the details. The file is sound but will look poor. Say so clearly. |
 | `sparse_infill_pattern` at 100% | Check the input and locked settings. Use `alignedrectilinear` for solid infill. |
 | `has no settings for` | Bambu does not support this filament on this hot end; careful settings were made up. It may clog. Say so. |

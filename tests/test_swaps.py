@@ -176,7 +176,7 @@ class ColourWishes(unittest.TestCase):
         import types
         own, drawn = [F.NAMED['white'], None], [F.NAMED['white'], '#000000']
         def wishes(colours, default='match', files=()):
-            return ap.wishes(types.SimpleNamespace(colours=colours), {'colours': default}, list(files), own, drawn, [0, 1])
+            return ap.wishes(types.SimpleNamespace(colours=colours, copies=None), {'colours': default}, list(files), own, drawn, [0, 1])
         self.assertEqual(wishes(None)[0], own)
         self.assertEqual(wishes('any')[0], [None, None])
         self.assertEqual(wishes(None, 'any')[0], [None, None])

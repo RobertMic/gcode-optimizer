@@ -15,6 +15,12 @@ what matters (defaults are in config.toml)
                      auto adds build-plate support for clear overhangs and preserves existing supports.
                      project reports overhangs without adding supports. Review bridges in Preview.
 
+copies
+  --copies WHAT      4            that many copies of the model on one plate
+                     gold,white   one copy for each colour, whole in that colour; gold,gold,white makes two in gold
+                     Each copy is an object of its own, so its brim has its colour. For .stl and plain .3mf files. The run
+                     stops if the copies do not fit on the plate
+
 colours (the default is in config.toml)
   --colours WHAT     match   the colours of the model matter: a spool in a wrong colour is never suggested, and the
                              report says so if what is loaded has no right one
@@ -117,16 +123,8 @@ def hm(s):
 
 # ---------------------------------------------------------------- plain models -> project
 
-def fresh_project(parts, nozzle, dst, title, warn):
-    """Write a Bambu Studio project: one assembly, one part per model part, one filament per colour.
-    The filaments are placeholders; what is loaded in the printer replaces them later."""
-    cols = []
-    for _, c, _, _ in parts:
-        c = (c or COLORS[0])[:7].upper()
-        if c not in cols:
-            cols.append(c)
-    if len(cols) > MAX_COLOURS:
-        raise Failed(f'{len(cols)} colours; at most {MAX_COLOURS} are supported')
+def blank_settings(nozzle, colours):
+    """Bambu Studio's own complete settings for a project with this many filaments: (settings, its name and version)."""
     filament = filaments.index()[0][filaments.machine(nozzle)]['Generic PLA']
     work = tempfile.mkdtemp(prefix='autoprint_')
     try:
@@ -149,7 +147,7 @@ def fresh_project(parts, nozzle, dst, title, warn):
             struct.pack('<12fH', 0, 0, 0, *cv[a], *cv[b], *cv[c], 0) for a, b, c in cf))
         out = os.path.join(work, 'out'); os.makedirs(out)
         try:
-            r = run_slicer([BAMBU, '--load-settings', f'{m};{p}', '--load-filaments', ';'.join([f] * len(cols)), '--ensure-on-bed', '--arrange', '1',
+            r = run_slicer([BAMBU, '--load-settings', f'{m};{p}', '--load-filaments', ';'.join([f] * colours), '--ensure-on-bed', '--arrange', '1',
                             '--export-3mf', 'p.3mf', '--outputdir', out, os.path.join(work, 'block.stl')],
                            timeout=SLICE_TIMEOUT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         except subprocess.TimeoutExpired:
@@ -162,12 +160,65 @@ def fresh_project(parts, nozzle, dst, title, warn):
         app = re.search(r'name="Application">([^<]+)<', z.read('3D/3dmodel.model').decode()).group(1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    cfg['filament_colour'] = cols
-    cfg['filament_ids'] = [represet.filament_id(base)] * len(cols)
-    cfg['enable_prime_tower'] = '1' if len(cols) > 1 else '0'
-    cfg['flush_volumes_matrix'] = purge.matrix(cfg)
-    cfg['flush_volumes_vector'] = ['140'] * (2 * len(cols))
+    cfg['filament_ids'] = [represet.filament_id(base)] * colours
+    return cfg, app
 
+
+GAP = 12        # mm between copies: two brims of 5 mm, and a little air
+
+
+def places(size, n):
+    """Where the centres of n copies of this size go on the bed, in rows with GAP between them. None: they do not fit."""
+    to = printers.now()
+    if n == 1:
+        return [(to.bed[0] / 2, to.bed[1] / 2)]
+    best = None
+    x0, y0, x1, y1 = to.excluded
+    for cols in range(1, n + 1):
+        rows = -(-n // cols)
+        w, d = cols * (size[0] + GAP), rows * (size[1] + GAP)       # with half a gap on each side, so a brim fits too
+        if w > to.bed[0] or d > to.bed[1]:
+            continue
+        left, front = (to.bed[0] - w) / 2, (to.bed[1] - d) / 2
+        # in the middle, or moved to the right or to the back of the corner where nothing can be printed
+        for x, y in ((left, front), (max(left, x1), front), (left, max(front, y1))):
+            # from the back right, so that a place that stays empty is at the front left
+            at = [(x + w - (i % cols + .5) * w / cols, y + d - (i // cols + .5) * d / rows) for i in range(n)]
+            if x + w <= to.bed[0] and y + d <= to.bed[1] and not any(
+                    cx - w / cols / 2 < x1 and cx + w / cols / 2 > x0 and cy - d / rows / 2 < y1 and cy + d / rows / 2 > y0 for cx, cy in at):
+                break
+        else:
+            continue
+        if best is None or max(w, d) < best[0]:
+            best = max(w, d), at
+    return best and best[1]
+
+
+def copy_colours(own, colours):
+    """The colour to draw each copy in, for --copies gold,white: {colour or None (any): '#RRGGBB'}. `own`: the colours in the
+    model. Each wish gets a code of its own, or two of them would be one filament, and the number of copies for each colour would change."""
+    own = list(dict.fromkeys(c[:7].upper() for c in own if c))
+    if len(own) > 1:
+        raise Failed(f"--copies with colours is for a model of one colour, but this one has {len(own)}: {', '.join(map(filaments.called, own))}. "
+                     'Give a number, such as --copies 2, and each copy gets the colours of the model')
+    wishes, drawn = list(dict.fromkeys(colours)), {}
+    if len(wishes) > MAX_COLOURS:
+        raise Failed(f'--copies names {len(wishes)} colours; at most {MAX_COLOURS} are supported')
+    for c in sorted(wishes, key=lambda c: c is None or len(c) > 7):     # plain colours first: they keep their code
+        taken = set(drawn.values()) | {w[:7].upper() for w in wishes if w and len(w) == 7}
+        drawn[c] = c[:7].upper() if c and (len(c) == 7 or c[:7].upper() not in taken) else next(x for x in COLORS if x not in taken)
+    return drawn
+
+
+def fresh_project(parts, nozzle, dst, title, warn, copies=(None,)):
+    """Write a Bambu Studio project: one object per copy, one part per model part, one filament per colour.
+    The filaments are placeholders; what is loaded in the printer replaces them later.
+    copies: for each copy, the colour of all of it, or None for the colours of the model. Bambu Studio prints the brim in
+    the filament of the object, so copies in one object would all get the brim of the first one."""
+    tint = lambda c, whole: (whole or c or COLORS[0])[:7].upper()
+    cols = list(dict.fromkeys(tint(c, whole) for whole in copies for _, c, _, _ in parts))
+    if len(cols) > MAX_COLOURS:
+        raise Failed(f'{len(cols)} colours; at most {MAX_COLOURS} are supported')
     lo = [min(v[i] for _, _, vs, _ in parts for v in vs) for i in range(3)]
     hi = [max(v[i] for _, _, vs, _ in parts for v in vs) for i in range(3)]
     size = [hi[i] - lo[i] for i in range(3)]
@@ -176,30 +227,51 @@ def fresh_project(parts, nozzle, dst, title, warn):
         raise Failed('the model is {:.0f} x {:.0f} x {:.0f} mm; the {} prints up to {:g} x {:g} x {:g} mm'.format(*size, to.short, *to.model_size))
     if max(size) < 2:
         warn.append('the model is only {:.2f} x {:.2f} x {:.2f} mm: check its units'.format(*size))
-    move = (to.bed[0] / 2 - (lo[0] + hi[0]) / 2, to.bed[1] / 2 - (lo[1] + hi[1]) / 2, -lo[2])
-    res, comp, ps = [], [], []
-    for n, (name, c, vs, fs) in enumerate(parts, 1):
+    centres = places(size, len(copies))
+    if not centres:
+        most = next(n for n in range(min(len(copies) - 1, 999), 0, -1) if places(size, n))
+        raise Failed(f'{len(copies)} copies of {size[0]:.0f} x {size[1]:.0f} mm do not fit on the plate with {GAP} mm between them: '
+                     f'at most {most} {"fits" if most == 1 else "fit"}. Print the others in another run')
+    cfg, app = blank_settings(nozzle, len(cols))
+    cfg['filament_colour'] = cols
+    cfg['enable_prime_tower'] = '1' if len(cols) > 1 else '0'
+    cfg['flush_volumes_matrix'] = purge.matrix(cfg)
+    cfg['flush_volumes_vector'] = ['140'] * (2 * len(cols))
+    sound = []
+    for name, c, vs, fs in parts:
         if volume(vs, fs) < 0:
             fs = [(a, d, b) for a, b, d in fs]
             warn.append(f'"{name}" was inside out; flipped')
         if open_edges(fs):
             warn.append(f'"{name}" is not watertight ({open_edges(fs)} open edges); check the preview for gaps')
-        ext = cols.index((c or COLORS[0])[:7].upper()) + 1
-        res.append(f'  <object id="{n}" type="model">\n   <mesh>\n    <vertices>\n' + ''.join(
+        mesh = ('   <mesh>\n    <vertices>\n' + ''.join(
             f'     <vertex x="{x:.6g}" y="{y:.6g}" z="{z_:.6g}"/>\n' for x, y, z_ in vs) + '    </vertices>\n    <triangles>\n' + ''.join(
-            f'     <triangle v1="{a}" v2="{b}" v3="{d}"/>\n' for a, b, d in fs) + '    </triangles>\n   </mesh>\n  </object>\n')
-        comp.append(f'    <component objectid="{n}"/>\n')
-        ps.append(f'    <part id="{n}" subtype="normal_part">\n      <metadata key="name" value={quoteattr(name)}/>\n'
-                  f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n      <metadata key="extruder" value="{ext}"/>\n    </part>\n')
-    oid = len(parts) + 1
+            f'     <triangle v1="{a}" v2="{b}" v3="{d}"/>\n' for a, b, d in fs) + '    </triangles>\n   </mesh>\n')
+        sound.append((name, c, mesh))
+    res, items, objects, instances, n = [], [], [], [], 0
+    for k, (whole, (x, y)) in enumerate(zip(copies, centres), 1):
+        comp, ps, exts = [], [], []
+        for name, c, mesh in sound:
+            n += 1
+            exts.append(cols.index(tint(c, whole)) + 1)
+            res.append(f'  <object id="{n}" type="model">\n{mesh}  </object>\n')
+            comp.append(f'    <component objectid="{n}"/>\n')
+            ps.append(f'    <part id="{n}" subtype="normal_part">\n      <metadata key="name" value={quoteattr(name)}/>\n'
+                      f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n      <metadata key="extruder" value="{exts[-1]}"/>\n    </part>\n')
+        n += 1
+        move = (x - (lo[0] + hi[0]) / 2, y - (lo[1] + hi[1]) / 2, -lo[2])
+        res.append(f'  <object id="{n}" type="model">\n   <components>\n' + ''.join(comp) + '   </components>\n  </object>\n')
+        items.append(f'  <item objectid="{n}" transform="1 0 0 0 1 0 0 0 1 {move[0]:.6g} {move[1]:.6g} {move[2]:.6g}" printable="1"/>\n')
+        label = title if len(copies) == 1 else f'{title} {k}'
+        objects.append(f'  <object id="{n}">\n    <metadata key="name" value={quoteattr(label)}/>\n    <metadata key="extruder" value="{exts[0]}"/>\n' + ''.join(ps) + '  </object>\n')
+        instances.append(f'    <model_instance>\n      <metadata key="object_id" value="{n}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="{100 + n}"/>\n    </model_instance>\n')
     model = ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
              'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">\n'
              f' <metadata name="Application">{app}</metadata>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <metadata name="Title">{title.replace("&", "&amp;").replace("<", "&lt;")}</metadata>\n'
-             ' <resources>\n' + ''.join(res) + f'  <object id="{oid}" type="model">\n   <components>\n' + ''.join(comp) + '   </components>\n  </object>\n </resources>\n'
-             f' <build>\n  <item objectid="{oid}" transform="1 0 0 0 1 0 0 0 1 {move[0]:.6g} {move[1]:.6g} {move[2]:.6g}" printable="1"/>\n </build>\n</model>\n')
-    ms = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + f'  <object id="{oid}">\n    <metadata key="name" value={quoteattr(title)}/>\n    <metadata key="extruder" value="1"/>\n'
-          + ''.join(ps) + '  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n'
-          f'    <model_instance>\n      <metadata key="object_id" value="{oid}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="{100 + oid}"/>\n    </model_instance>\n  </plate>\n</config>\n')
+             ' <resources>\n' + ''.join(res) + ' </resources>\n <build>\n' + ''.join(items) + ' </build>\n</model>\n')
+    ms = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + ''.join(objects)
+          + '  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n'
+          + ''.join(instances) + '  </plate>\n</config>\n')
     with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as o:
         o.writestr('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n <Default Extension="png" ContentType="image/png"/>\n <Default Extension="gcode" ContentType="text/x.gcode"/>\n</Types>')
         o.writestr('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>')
@@ -548,6 +620,8 @@ def read_model(a, files, name, n0, src, work, warn):
     n0: the hot end to set up a plain model for."""
     pcfg = open_project(files[0][0]) if len(files) == 1 else None
     if pcfg:
+        if a.copies not in (None, 1):
+            raise Failed('--copies is for .stl and plain .3mf files, and this is a Bambu Studio project. Make the copies in Bambu Studio, or give the model as .stl or plain .3mf')
         shutil.copy(files[0][0], src)
         with zipfile.ZipFile(src) as z:
             metadata = z.read('Metadata/model_settings.config').decode() if 'Metadata/model_settings.config' in z.namelist() else ''
@@ -572,10 +646,15 @@ def read_model(a, files, name, n0, src, work, warn):
             ps, w = read_plain_3mf(f); parts += ps; warn += w; plain += [p[1] for p in ps]
         else:
             raise Failed(f'{f}: only .3mf and .stl files are supported')
-    fresh_project(parts, n0, src, name, warn)
-    pcfg = read_cfg(src)
     # colours that only tell the parts apart are nobody's wish
-    told = {c[:7].upper(): c for c in [c for f, c in files if f.lower().endswith('.stl')] + plain if c}
+    said = [c for f, c in files if f.lower().endswith('.stl')] + plain
+    if isinstance(a.copies, list):
+        drawn = copy_colours(said, a.copies)
+        told, copies = {d: c for c, d in drawn.items()}, [drawn[c] for c in a.copies]
+    else:
+        told, copies = {c[:7].upper(): c for c in said if c}, [None] * (a.copies or 1)
+    fresh_project(parts, n0, src, name, warn, copies)
+    pcfg = read_cfg(src)
     wanted = [told.get(c[:7].upper()) for c in pcfg['filament_colour']]
     # Use the transformed build coordinates, including the move down to the plate.
     placed = read_plain_3mf(src)[0]
@@ -589,13 +668,13 @@ def wishes(a, cfg, files, own, drawn, used):
     if isinstance(a.colours, list):
         if len(a.colours) != len(used):
             raise Failed(f"--colours names {len(a.colours)}, but the model has {len(used)}: {', '.join(filaments.called(drawn[i]) for i in used)}. "
-                         'Give one for each, in this order; "any" where it does not matter')
+                         'Give one for each, in this order; "any" where it does not matter. For one copy in each colour, use --copies')
         named = dict(zip(used, a.colours))
         return [named.get(i) for i in range(len(own))], [(named.get(i) or c)[:7] for i, c in enumerate(drawn)]
     if a.colours == 'any':
         return [None] * len(own), drawn
     if (a.colours or cfg['colours']) == 'any':      # only the default: a colour given with the file still counts
-        told = {c for _, c in files if c}
+        told = {c for _, c in files if c} | set(a.copies if isinstance(a.copies, list) else ())
         return [c if c in told else None for c in own], drawn
     return own, drawn
 
@@ -700,6 +779,8 @@ class Rack:
                 name, slow[i], note = filaments.makeshift(s, n)
             if not filaments.hard_enough(filaments.preset(name)[0], self.job.hotends[n], n):
                 raise filaments.NoFilament(f'{name} would wear out the {n:g} mm hot end')
+            if not filaments.plate_ok(filaments.preset(name)[0], self.plate):
+                raise filaments.NoFilament(f'{name} must not be printed on the {self.plate}')
             if note and i in self.slot_of and note not in self.warn:
                 self.warn.append(note)
             names.append(name)
@@ -976,6 +1057,7 @@ def run(a, cfg, loaded=None):
 
         # ---- 2. the spools to use without swapping anything
         source, makeshift, why_not, pick = loaded['source'], False, None, None
+        ends = [by_size[n] for n in fitted]
         if a.filament or a.filaments == 'project':
             source = 'command line' if a.filament else 'project'
             given = lambda i: {'slot': None, 'name': a.filament or pcfg['filament_settings_id'][i], 'preset': a.filament, 'filament_id': '', 'colour': (wanted[i] or drawn[i])[:7], 'clear': wanted[i] == filaments.SEE_THROUGH,
@@ -983,16 +1065,26 @@ def run(a, cfg, loaded=None):
             if a.filament and not filaments.type_of(a.filament):
                 raise Failed(f'there is no filament preset called "{a.filament}" in profiles/ or in Bambu Studio')
             pick = [given(i) for i in used]
+            if why := swaps.wrong_plate(pick, ends, loaded['plate'], cfg['plates']):
+                raise Failed('WRONG PLATE: ' + why)
             no.words.add('filament')
             model.types, model.asked = [], {filaments.kind(pick[0]['type'])}
         else:
             if not loaded['slots'] and (no.filament() or not cfg['filaments']):
                 raise Failed('do not know which filaments are loaded: fill in [loaded] in config.toml, or use --filaments project or --filament NAME')
             try:
-                ch, makeshift = swaps.loaded_pick(model, loaded['slots'], [by_size[n] for n in fitted], loaded['plate'], sliders)
+                ch, makeshift = swaps.loaded_pick(model, loaded['slots'], ends, loaded['plate'], sliders)
                 pick = ch['pick']
             except filaments.NoFilament as e:
                 why_not = str(e)
+            try:        # the spools to use if the plate did not matter
+                free = swaps.loaded_pick(model, loaded['slots'], ends, None, sliders)[0]['pick']
+                if why := swaps.wrong_plate(free, ends, loaded['plate'], cfg['plates']):
+                    why_not = why_not and why
+                    warn.append('WRONG PLATE: ' + why + (
+                        f". This file uses {' and '.join(dict.fromkeys(f"{filaments.title(s)} ({s['slot']})" for s in pick))} instead" if pick else ''))
+            except filaments.NoFilament:
+                pass
         if loaded['plate'] and types and pcfg.get('curr_bed_type') not in (None, loaded['plate']):
             warn.append(f"the project was set to the {pcfg['curr_bed_type']}; changed to the {loaded['plate']} that is on the printer, which sets the bed temperature")
 
@@ -1050,7 +1142,7 @@ def run(a, cfg, loaded=None):
         if not win:
             missing = not_owned(model, loaded, cfg)
             raise Failed(f'this cannot be printed with what is loaded: {why_not}' + (
-                f". {'; '.join(missing)}. Name another colour with --colours, or --colours any if it does not matter" if missing else '' if no.words else ', and nothing in the inventory would change that'))
+                f". {'; '.join(missing)}. Name another colour with --colours, or --colours any if it does not matter" if missing else '' if no.words or '--use' in why_not else ', and nothing in the inventory would change that'))
         others = [dict(brief(r), use=','.join([f'{k}={v:g}' if k == 'hotend' else f'{k}={v}' for k, v in a.use.items() if k != 'hotend'] + [c['use'] for c in r.rack.changes(n)]),
                        swaps=[f"{c['part']}: {c['from']} -> {c['to']}" for c in r.rack.changes(n)])
                   for n in others if base and (r := winner([x for x in results if x.point.nozzle == n], sliders)) and r is not win]
@@ -1111,7 +1203,7 @@ def run(a, cfg, loaded=None):
             'print_file': os.path.abspath(dst), 'question': question, 'setup': now.get('setup'), 'other_hotends': others, 'before_printing': todo,
             'project_file': os.path.abspath(os.path.join(out, name + '_project.3mf')),
             'sliders': sliders, 'colour_matching': matching, 'wrong_colours': wrong, 'estimated_seconds': r['seconds'], 'with_heating_seconds': r['seconds_with_heating'], 'estimated': hm(r['seconds']), 'with_heating': hm(r['seconds_with_heating']),
-            'regions': own_settings, 'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
+            'copies': len(a.copies) if isinstance(a.copies, list) else a.copies or 1, 'regions': own_settings, 'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
             'brim_type': c.get('brim_type'), 'brim_width': c.get('brim_width'),
             'stock': hm(bench.base[stock_n]['total_s']), 'stock_means': f'{"the project" if stock_n == job.own else "Bambu"}\'s own settings on the {stock_n:g} mm hot end and the same filaments',
             'saved_percent': round(100 * (1 - r['seconds'] / bench.base[stock_n]['total_s']), 1),
@@ -1321,13 +1413,25 @@ def region(text, sliders):
     return Region(z, 'the region for ' + ', '.join(f'{k} {v:g}' for k, v in own.items()), sliders=own, shape=shape)
 
 
+def copies_wanted(text):
+    """--copies: a number, or the colour of each copy as a list. A code of six digits such as 171717 is a colour."""
+    if text is None:
+        return None
+    t = text.strip()
+    if re.fullmatch(r'-?\d{1,5}', t):
+        if int(t) < 1:
+            raise ValueError(f'--copies {t}: give at least 1')
+        return int(t)
+    return [filaments.colour(c) for c in t.split(',')]
+
+
 def arguments(argv, cfg):
     ap = argparse.ArgumentParser(add_help=False, usage='python3 scripts/autoprint.py MODEL [options]; --help explains them')
     ap.add_argument('model', nargs='+'); ap.add_argument('--out')
     for s in tradeoff.SLIDERS:
         ap.add_argument('--' + s, type=float)
     ap.add_argument('--want'); ap.add_argument('--use', action='append', default=[]); ap.add_argument('--decline', action='append', default=[])
-    ap.add_argument('--colours', '--colour', '--colors', '--color')
+    ap.add_argument('--colours', '--colour', '--colors', '--color'); ap.add_argument('--copies')
     ap.add_argument('--material'); ap.add_argument('--filament')
     ap.add_argument('--body', choices=['auto', 'standard', 'functional', 'solid'], default='auto')
     ap.add_argument('--supports', choices=['auto', 'project', 'off', 'plate', 'everywhere'], default='auto')
@@ -1347,18 +1451,24 @@ def arguments(argv, cfg):
             a.colours = a.colours.strip().lower()
         elif a.colours is not None:
             a.colours = [filaments.colour(c) for c in a.colours.split(',')]
+        a.copies = copies_wanted(a.copies)
         a.sliders = tradeoff.want(a.want) if a.want else dict(cfg['defaults'])
         for s in tradeoff.SLIDERS:
             if getattr(a, s) is not None:
                 a.sliders[s] = config.slider(s, getattr(a, s))
     except (ValueError, config.ConfigError) as e:
         raise Failed(str(e))
+    if isinstance(a.copies, list) and a.colours and a.colours != 'match':
+        raise Failed('--copies already names a colour for each copy; leave out --colours')
     if max(a.sliders.values()) == 0:
         raise Failed('all three sliders are 0; say what matters')
     a.body = tradeoff.body_preset(a.sliders, a.body)
     a.regions = [region(t, a.sliders) for t in a.region]
     lock.apart(a.regions); lock.heights(a.regions)
     lock.agree([g for g in a.regions if g.lock])
+    if (len(a.copies) if isinstance(a.copies, list) else a.copies or 1) > 1 and (inside := [g.name for g in a.regions if g.shape]):
+        raise Failed(f"{' and '.join(inside)} {'has' if len(inside) == 1 else 'have'} a shape, and a shape is for one copy only. With --copies, "
+                     'give the region as a range of heights (LOW:HIGH), which applies to all copies, or print the copy with the shape alone')
     return a
 
 

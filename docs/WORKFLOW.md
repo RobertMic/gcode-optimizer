@@ -249,7 +249,8 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 | Option | Meaning |
 |---|---|
 | `--filaments project` | Use the project's own filaments, not what is loaded |
-| `--filament "NAME"` | One preset for everything |
+| `--filament "NAME"` | One preset for everything. The run stops if it must not be printed on the loaded plate, and names the plate to put on |
+| `--copies 4`, `--copies gold,white` | Copies on one plate, or one copy for each colour ([how](CLI.md#copies)) |
 | `--keep wall_loops,layer_height` | Leave these settings of the project alone |
 | `--region box:0,0,3,20,20,12=quality`, `--region 3:12=FILE.json` | Give a shape or a range of heights its own goal, or the settings of an earlier print, so that it fits the same ([how](CLI.md#own-settings-for-a-region---region)) |
 | `--humidity wet` | The spools were in humid air. Also `dry`, `normal`, a percentage, or one slot: `A4=60`. Without it: the percentage from the AMS, or 50% if the AMS sends none |

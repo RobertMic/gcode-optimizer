@@ -17,3 +17,14 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - 2026-12-19. A gray model with `--colours` gray was planned in olive ABS, although the user owns a gray Sparkle spool. For a spool with a special look, give
   its name: `--filament "Bambu PLA Sparkle"`. For a plate with more colours, use one `--use` for each slot and name
   the colours: `--colours '#E5B03D,#FFFFFF'` (2026-12-20). Do not use `--colours any` there: it can exchange the spools of two groups.
+- `--copies` (2026-12-20). Bambu Studio prints a brim in the filament of the object, not of the part. With all copies in one object, all five brims had one
+  colour. So each copy is an object of its own, and `gopt` and `gbench` accept that. Each colour in the list is one filament of the project, also
+  "any" and "clear", so the number of copies for each colour stays. With `--colours any`, 1 gray and 2 gold became 2 gray and 1 gold.
+- The copies are 12 mm apart: two brims of 5 mm and some air. The 18 x 28 mm in the front left corner stay free, so the grid moves if necessary: four
+  copies of 100 x 100 mm fit only when it moves to the right or to the back. An auto brim wider than 5 mm is not tested.
+- `--filament` and `--filaments project` did not check the plate, so the slicer failed with "Engineering Plate does not support filament 1". Now the run stops
+  with `WRONG PLATE` before it slices. When the tool chooses between the loaded spools, it uses one that may go on the plate and warns with the same words.
+  The plates that a filament permits come from its Bambu preset: a bed temperature of 0 means no.
+- `--copies` with a shape in `--region` stops the run (2026-12-23). `read_model` moves a shape by the distance that the model moved on the plate,
+  and with copies there is one distance for each copy. A shape would then cover one copy or none. A `LOW:HIGH` region works: `lock.py` writes the
+  layer ranges for each object. Not sliced with copies yet.

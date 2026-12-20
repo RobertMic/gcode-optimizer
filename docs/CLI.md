@@ -20,6 +20,7 @@ The default output stays in `prints/<model>/`.
 | `--supports auto` / `project` / `off` / `plate` / `everywhere` | Detect overhangs and choose how to handle support. Default is auto |
 | `--use hotend=0.4,A4=ID,plate="NAME"` | Prepare as if swapped (the user agreed) |
 | `--colours match` / `any` / `white,black` | Whether colours matter, or which: see below. Also spelled `--colors` |
+| `--copies 4` / `gold,white` | That many copies on one plate, or one copy for each colour: see “Copies” below |
 | `--decline all` | Suggest no swap; or `hotend`, `plate`, `filament`, a slot, a filament id, a size |
 | `--material TPU` | Print in this kind of plastic. If the loaded hot end or plate does not permit it, the file is for what is loaded, and the report says `WRONG MATERIAL` and why |
 | `--filaments printer` / `project` | What is loaded (default), or the project's own |
@@ -33,6 +34,20 @@ The default output stays in `prints/<model>/`.
 
 Exit 0: done. Exit 1: the last line is `{"error": ..., "warnings": [...]}`. Exit 2: wrong options.
 An error that starts with `ask the user which filament is in` means: a spool without a Bambu tag has no valid entry in `[loaded]`. Ask, note the answer, run again.
+
+An error that starts with `WRONG PLATE` means: the filament that was named must not be printed on the loaded plate. The text names the plate to put on.
+The user changes it by hand. Then run again with the `--use` from the text. The tool never changes the plate itself.
+
+### Copies
+
+- `--copies 4` makes four copies with the colours of the model. `--copies gold,white` makes one copy for each colour, all of it in that colour.
+  Repeat a colour for more: `--copies gold,gold,white` makes two in gold and one in white. This number does not change.
+- Colours in `--copies` are for a model of one colour. They replace `--colours`.
+- Each copy is an object of its own, so its brim has its colour. The copies are 12 mm apart.
+- The run stops if the copies do not fit on the plate, and says how many fit.
+- A shape in `--region` does not work with more than one copy: the run stops. A `LOW:HIGH` region applies to all copies.
+- It works with .stl and plain .3mf files. Make the copies of a Bambu Studio project in Bambu Studio.
+- A slot that holds the nearest colour can serve two of the named colours. `wrong_colours` and `warnings` say so.
 
 ### Own settings for a region: `--region`
 
@@ -151,6 +166,7 @@ it looks close enough to it; clear passes only for clear. An STL without a colou
 | `lost_strokes` | Fine strokes of that slice that this file does not have: `lost_count`, `lost_mm2`, `lost_share` (of `detail_mm2`) and the five `largest` with bed `bounds_mm` and `area_mm2`. Only a warning, not part of the score. It does not find gaps that wider lines fill: use `look.py` |
 | `detail_regions` | Up to five 5 mm squares with the most changed edge samples. Each gives bed `bounds_mm`, a `description` and counts for `missing`, `extra`, `height` and `colour` |
 | `regions` | null, or: `regions` (for each one `name`, `place`, `border` (shapes only: the settings that make a joint in the walls there, or an empty list), `source` (`lock` or `sliders`), `sliders`, `asked_z`, the real `z`, its main `settings`, `quality_score` and `strength_score` (sliders only), `measured` values, and `differences` from the print that the lock came from, null if unknown), `layer_height` outside the regions, `bands` of layer heights (`region` is the number in the list, from 0; `shape` is true if a lock in a shape sets this height), and `whole_print` (settings that a lock changed for the full print) |
+| `copies` | How many copies `--copies` put on the plate (1 without it) |
 | `body`, `brim_type`, `brim_width` | Resolved preset and brim settings. Width is in mm and only applies when a brim is printed |
 | `support` | Requested `mode`, scan `recommendation` (none, plate, everywhere or unknown), `reason` if unavailable, project `enabled`, `type`, `plate_only`, sliced `volume_mm3` and `regions` |
 | `hotend`, `plate_type`, `layer_height`, `walls`, `infill`, `sliders`, `settings_changed` | What was chosen |

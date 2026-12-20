@@ -238,6 +238,24 @@ class Odd(Pipeline):
         tall = [r for r in runs if r[1] is not None and r[2] - r[1] > 7]
         self.assertEqual(len(tall), 2, f'each object is complete before the next one starts: {len(runs)} runs, {runs[:6]}')
 
+    def test_each_copy_and_its_brim_have_their_own_colour(self):
+        p = helpers.write_stl(self.out('copy.stl'), *helpers.box(0, 0, 0, 20, 20, 3))
+        r = run(p, '--copies', 'red,black,red', '--want', 'strength', '--decline', 'all', out=self.out('o_copies'), tries=3)
+        self.check_package(r)
+        self.assertEqual((r['copies'], r['brim_type'], [f['slot'] for f in r['filaments']]), (3, 'outer_only', ['A1', 'A2']))
+        g = zipfile.ZipFile(r['print_file']).read('Metadata/plate_1.gcode').decode(errors='replace')
+        centres, tool, what, seen = ap.places((20, 20), 3), None, None, {}
+        for line in g.splitlines():
+            if t := re.match(r'T(\d+)\b', line):
+                tool = int(t.group(1)) if int(t.group(1)) < 16 else tool
+            elif line.startswith('; FEATURE: '):
+                what = line[11:].strip()
+            elif what in ('Brim', 'Outer wall') and (m := re.match(r'G[123] X([\d.]+) Y([\d.]+).* E\.?\d', line)):
+                x, y = float(m.group(1)), float(m.group(2))
+                k = min(range(3), key=lambda i: (centres[i][0] - x) ** 2 + (centres[i][1] - y) ** 2)
+                seen.setdefault((what, k), set()).add(tool)
+        self.assertEqual(seen, {(w, k): {t} for w in ('Brim', 'Outer wall') for k, t in enumerate((0, 1, 0))})
+
     def test_strength_on_two_overhanging_ends(self):
         p = helpers.write_3mf(self.out('ends.3mf'), [
             ('grip', None, *helpers.box(0, 0, 0, 40, 10, 10)),

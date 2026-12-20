@@ -34,6 +34,9 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - **Two slices of one model are not exactly equal.** On 2026-12-19 three GitHub machines sliced `boarding_pass.3mf` with the same settings:
   3h44m14s, 3h44m15s and 3h44m18s, with the same quality and strength. The gain of one variant differed by up to 12 s. Do not trust a smaller gain from one slice.
 - A copy from `scripts/anonymize.py` slices the same as its original, within this difference (`boarding_pass.3mf`, the first two times above).
+- 2026-12-20. The number of a filament in a sliced file is not an AMS slot. The print window matches each filament to a slot: the type must be equal, then the same
+  filament id wins, then the nearest colour (`DevMapping.cpp`, version 02.08.02.61, read in the public source, not tested in the window). It ignores that a
+  spool is clear, so opaque white should match a clear spool with the colour #FFFFFF.
 
 ## Settings for a part of the height (source of 02.08, read 2026-12-19)
 

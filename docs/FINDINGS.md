@@ -35,8 +35,14 @@ The first experiments are in README.md; the specification of the simulator is do
 - One entry point for slicing (the user agreed on 2026-12-20, to do later). `autoprint.py` is that entry point: the caller gives a model and
   the priorities, and must not need to know about Bambu's slicer, the search or `gopt`. In one session the LLM still had to do
   these by hand. Do them in this order:
-  1. Spools: let `[loaded]` in config.toml win for a slot without an RFID tag (`remain` is -1), because the printer does not know each brand
-     ([printer](findings/printer.md)). Find spools with a special look by colour: gray gave olive ABS, not the gray Sparkle
+  1. Spools (the user's rules, 2026-12-20; they replace the idea that config.toml wins for a slot without an RFID tag):
+     - The printer is the source of truth. If it says that a slot holds a spool, then the slot holds it.
+     - `[loaded]` is an overlay on the printer's report, not a second list of what is loaded. It is an added step that says what an unknown spool is.
+     - Example: A4 has PolySonic, but the printer's menu does not, so it reports PolyLite, clear. The overlay says: this report in A4 means `polysonic-white`.
+     - Proposal, not yet agreed: an entry keeps the report that it explains (slot, filament id, colour). If the report changes, the entry does
+       not apply, and the tool says so. A spool with a Bambu tag needs no entry. The same entry can explain Silk Gold, which reports #FFC600.
+     - To decide: what `[loaded]` does when the printer is off. Now it is the fallback.
+     Find spools with a special look by colour: gray gave olive ABS, not the gray Sparkle
      ([choosing](findings/choosing.md)).
   2. Copies: an option such as `--copies 4`, or one copy for each colour. Now it needs a second model script.
      Each copy must be its own object. `fresh_project` makes one object of all parts, so Bambu Studio printed all five brims in one colour
@@ -47,6 +53,8 @@ The first experiments are in README.md; the specification of the simulator is do
      who changes it by hand. Now the slicer fails with "Engineering Plate does not support filament 1". Never change the plate
      silently. Do not store damaged areas of a plate in config.toml: the user does not want it, because damage is not common.
   4. Opening: `--open` reports which Bambu Studio process and window title has the file ([Bambu Studio](findings/bambu-studio.md)).
+     Also give the filaments in the file the numbers of their AMS slots. The file had gold as 1 and white as 2, the user read "2" as slot A2, but the white
+     spool was in A4 ([Bambu Studio](findings/bambu-studio.md)).
   5. Name: a clearer command, such as `./slice`. Describe `gopt` in the docs as an internal step: it only reorders the colours of finished G-code.
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come

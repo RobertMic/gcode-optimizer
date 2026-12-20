@@ -16,6 +16,7 @@ pub mod machine;
 pub mod materials;
 pub mod parse;
 pub mod planner;
+pub mod pressure;
 pub mod png;
 pub mod raster;
 pub mod report;

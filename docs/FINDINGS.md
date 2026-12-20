@@ -18,12 +18,23 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
   - `accurate` mode: step 6 (heat, `scripts/simulate.py`) is done. Next is step 7: shrinkage, then gravity, then the force of the nozzle.
   - `accurate` mode: steps 6 (heat) and 7 (shrinkage, gravity, force of the nozzle) are done. Steps 8 to 12 of the spec are not started.
+  - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done. Steps 9 to 12 of the spec are not started.
     Step 11 sends a candidate model to CI. Step 12 puts the values of the printer in one place.
   - Print a thin card of about 180 × 65 mm in PLA, and measure if a corner lifts 0.1 mm. `accurate` gives R8 for some of these cards.
     The limit `LIFT` is an estimate. Change it only with a measurement.
   - Print a 5 mm tower, 30 layers, in PLA. `accurate` says that it stays soft (about 155 °C below the nozzle). The limit needs a real result.
   - The chamber model agrees with one ABS print without the chamber fan. Compare a PLA print with the chamber fan and a print of more than two hours, and measure the room.
+  - Pressure: step 9 needs a part that shows blobs and strings, with a photo. The limits (0.05 mm) and the error of the factor (33%) are estimates.
   - Lift by plate: print the same thin PLA card on two plates and measure the corners. Then the bond can be a value of the plate and the filament, not only of the filament.
+- **Idea of the user, parked (2026-12-19): the final shape as a 3D model.** Shrinkage matters for parts that must fit, such as a 10 mm pin in ABS. `accurate` should
+  write the part in its final state, after cooling, as a 3D model (for example STL or 3MF) and give it to the LLM. The LLM then measures what it needs. Do not write
+  fixed checks for pins or holes. A warning about shrinkage can come from the same result. What we know now:
+  - The solver already moves the plastic in all directions, but the report has only the movement up. It stops when the print is complete, so cooling to the room
+    and the release from the plate are missing. The voxels (0.4 mm) are coarse: move the walls of the G-code with the solution, do not make the model from the voxels.
+  - First estimate, free shrinkage from the glass temperature to 23 °C: ABS 0.75%, PLA 0.3%. On 10 mm, the line width, the flow (step 8) and the first layer can matter as much.
+  - Bambu Studio has `filament_shrink` for each filament. The installed profiles leave it at 100%, so nothing corrects for ABS.
+  - It needs one measured ABS part: a bar of 100 mm, pins and holes.
+- The user wants to merge `simulator-accurate` only when the `accurate` mode is complete (2026-12-19).
 - `tests/run.py` has a list of test files that a person writes by hand. A new file does not run, here or in CI, and nothing says so: this
   occurred with `test_shape.py`. Find the files with a pattern (`tests/test_*.py`), so that each new file runs automatically. Keep the
   classes that slice (`@helpers.ci_only`) out of `--quick`, and add a test that fails if a file does not run.

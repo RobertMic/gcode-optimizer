@@ -1,4 +1,4 @@
-//! Risks R1, R3 to R7 and R9: things that can go wrong, but that no hard limit forbids (docs/SIMULATOR_SPEC.md, 6.3).
+//! Risks R1, R3 to R7 and R9 (R2 is in `pressure.rs`, R8 in `shape.rs`): things that can go wrong, but that no hard limit forbids (docs/SIMULATOR_SPEC.md, 6.3).
 //!
 //! A risk never becomes a `fail`. Each one has a confidence. The limits here that have no source are estimates; a test
 //! print must set them. `Watch` looks at the virtual print in `checks.rs`; `risks` turns what it saw into the report.
@@ -180,10 +180,23 @@ fn add(parts: &mut BTreeMap<(i32, i32, i32), Part>, key: (i32, i32, i32), sum: f
     p.weight += weight;
 }
 
+/// A travel through open air between two visible walls.
+#[derive(Clone, Copy)]
+pub(crate) struct AirRun {
+    pub event: usize,
+    pub start: [f64; 3],
+    pub length: f64,
+    pub from_s: f64,
+    pub to_s: f64,
+    /// The `fast` mode gives R1 for it.
+    pub in_fast: bool,
+}
+
 /// What the virtual print of one file shows.
 #[derive(Default)]
 pub struct Facts {
     strings: Vec<Raw>,
+    runs: Vec<AirRun>,
     hangs: Vec<Raw>,
     /// Time in open air by filament: each second counts less with more retraction and a lower temperature.
     air: BTreeMap<i32, f64>,
@@ -210,6 +223,10 @@ impl Facts {
         self.plastic.keys().copied().collect()
     }
 
+    pub(crate) fn air_runs(&self) -> &[AirRun] {
+        &self.runs
+    }
+
     /// The longest bridges. An overhang is not here: the bead at its side holds it. First event and length (mm).
     pub(crate) fn hangs(&self) -> impl Iterator<Item = (usize, f64)> {
         self.hangs.iter().filter(|h| h.kind == "long_bridge").map(|h| (h.event, h.value))
@@ -220,6 +237,9 @@ impl Facts {
 struct Air {
     event: usize,
     start: [f64; 3],
+    /// Start and end (s since the start of the print).
+    from_s: f64,
+    to_s: f64,
     length: f64,
     time: f64,
     weighted: f64,
@@ -255,7 +275,7 @@ fn value(c: &EmbeddedConfig, key: &str, tool: i32) -> Option<f64> {
     all.get(tool.max(0) as usize).or(all.first())?.trim().trim_end_matches('%').parse().ok()
 }
 
-fn visible_wall(role: &str) -> bool {
+pub(crate) fn visible_wall(role: &str) -> bool {
     role == "Outer wall" || role == "Overhang wall"
 }
 
@@ -308,9 +328,11 @@ impl<'a> Watch<'a> {
                     self.from_wall = wall;
                 }
                 None if self.from_wall => {
-                    let a = self.air.get_or_insert(Air { event: i, start: [x, y, z], length: 0.0, time: 0.0, weighted: 0.0, retracted: 0.0 });
+                    let now = self.timing.start[i] + k as f64 * time;
+                    let a = self.air.get_or_insert(Air { event: i, start: [x, y, z], from_s: now, to_s: now, length: 0.0, time: 0.0, weighted: 0.0, retracted: 0.0 });
                     a.length += step;
                     a.time += time;
+                    a.to_s = now + time;
                     a.weighted += time * heat * (1.0 - 0.9 * (self.retracted / full.max(0.01)).min(1.0));
                     a.retracted = a.retracted.max(self.retracted);
                 }
@@ -324,6 +346,8 @@ impl<'a> Watch<'a> {
         let Some(a) = self.air.take().filter(|_| wall) else { return };
         let Some(crate::Event::Move(m)) = self.prog.events.get(a.event) else { return };
         *self.facts.air.entry(m.tool as i32).or_default() += a.weighted;
+        let bad = a.length >= AIR_LENGTH && a.retracted < 0.5 * full || a.time > AIR_TIME;
+        self.facts.runs.push(AirRun { event: a.event, start: a.start, length: a.length, from_s: a.from_s, to_s: a.to_s, in_fast: bad });
         let (kind, what) = if a.length >= AIR_LENGTH && a.retracted < 0.5 * full {
             ("open_air_without_retraction", (a.length, AIR_LENGTH, "mm"))
         } else if a.time > AIR_TIME {

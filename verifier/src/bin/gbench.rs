@@ -29,7 +29,7 @@
 //!   --voxel MM        size of a voxel: 0.1 to 0.5 (default 0.2); voxels of half the size take 32 times as long
 //!   --chamber C       temperature of the air in the printer (default: calculated from the plate and the chamber fan)
 //!   --room C          temperature around the printer (default 23)
-//!   --without STEPS   do not calculate these: shrinkage, gravity, force (with commas between them)
+//!   --without STEPS   do not calculate these: shrinkage, gravity, force, pressure (with commas between them)
 //!   --minutes N       do not start if the estimate is longer, and stop after this time (default 30)
 //!   --cores N         threads (default: all in CI, 2 outside)
 //!   --speed N         million voxels for each second and core, from the record of real run times
@@ -143,8 +143,9 @@ fn parse_args() -> Result<Args, String> {
             "--here" => a.here = true,
             "--without" => {
                 a.without = val(&s)?.split(',').map(|v| v.trim().to_string()).collect();
-                if let Some(bad) = a.without.iter().find(|v| !verifier::shape::STEPS.contains(&v.as_str())) {
-                    return Err(format!("--without {bad}: use {}", verifier::shape::STEPS.join(", ")));
+                let steps = [&verifier::shape::STEPS[..], &[verifier::pressure::STEP]].concat();
+                if let Some(bad) = a.without.iter().find(|v| !steps.contains(&v.as_str())) {
+                    return Err(format!("--without {bad}: use {}", steps.join(", ")));
                 }
             }
             "--voxel" | "--chamber" | "--room" | "--minutes" | "--cores" | "--speed" => {
@@ -508,7 +509,24 @@ fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], fa
     // The run time is not in the report: the same print must always give the same report.
     eprintln!("run time {seconds:.2} s, {cores} cores, work {:.0} million voxels", h.work / 1e6);
     out["shape"] = serde_json::json!(shape_part(a, cand, lim, materials, facts, text, &h, &plan.expect("a plan"), began)?);
+    out["pressure"] = serde_json::Value::Null;
+    if !a.without.iter().any(|w| w == verifier::pressure::STEP) {
+        let p = verifier::pressure::pressure(text, prog, timing, lim, materials, facts);
+        print_pressure(&p);
+        out["pressure"] = serde_json::json!(p);
+    }
     Ok(("heat", serde_json::json!(h)))
+}
+
+fn print_pressure(p: &verifier::pressure::Pressure) {
+    println!("pressure in the nozzle (low confidence): factor {} s ({}), if it is wrong by {:.0}%:", p.factor_s, p.factor_source, p.error * 100.0);
+    println!("    visible walls move out {:.3} mm and in {:.3} mm at most; {:.1}% of their length is uneven", p.most_out_mm, p.most_in_mm, p.uneven * 100.0);
+    println!("    {:.2} mm³ leaks in open air between visible walls", p.leak_mm3);
+    for kind in ["line_too_wide", "line_too_thin", "leak_in_open_air"] {
+        if let Some(r) = p.risks.iter().find(|r| r.kind == kind) {
+            println!("{} {}: worst {:.2} {} (limit {:.2}), line {}, layer {}, confidence {}", r.risk, r.kind, r.value, r.unit, r.limit, r.line, r.layer, r.confidence.word());
+        }
+    }
 }
 
 /// The movement of the plastic: shrinkage, gravity and force of the nozzle.
@@ -522,7 +540,7 @@ fn shape_part(
         println!("movement of the plastic: not calculated, because shrinkage is off for filament {}", heat.filament);
         return Ok(None);
     };
-    let mut without = a.without.clone();
+    let mut without: Vec<String> = a.without.iter().filter(|w| *w != verifier::pressure::STEP).cloned().collect();
     if !m.is_on("sag") && !without.iter().any(|w| w == "gravity") {
         without.push("gravity".into());
     }

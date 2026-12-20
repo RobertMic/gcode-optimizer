@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The accurate mode of the simulator: how warm the plastic is during a print, and how it moves. Nothing goes to the printer.
+"""The accurate mode of the simulator: how warm the plastic is during a print, how it moves, and the pressure in the nozzle. Nothing goes to the printer.
 
   simulate.py FILE [--estimate] [--here] [--voxel MM] [--chamber C] [--room C] [--minutes N] [--plate N] [--ref FILE] [--rh [N=]VALUE]
               [--effect [N=]NAME=STATE] [--without STEPS] [--json FILE]
@@ -7,7 +7,8 @@
 FILE is sliced: a .gcode file or a .gcode.3mf file. First gbench gives an estimate of the run time for each voxel size. --estimate
 stops there. Then the accurate mode starts with voxels of 0.2 mm, or with the smallest larger ones that are fast enough. The limit
 is `minutes` in the section [simulator] of config.toml (30 if it is not there); --minutes goes before it. The estimate is for the
-heat only. The movement of the plastic (shrinkage, gravity, force of the nozzle) usually adds 2 to 40 s; --without turns steps off.
+heat only. The movement of the plastic (shrinkage, gravity, force of the nozzle) usually adds 2 to 40 s; --without turns steps off
+(shrinkage, gravity, force, pressure).
 
 The accurate mode runs in CI. A person must ask for it with --here to run it on this computer, where it uses 2 cores at most.
 Never run a private model in the public CI. Each real run time goes to runs/simulator/times.jsonl and makes the next estimates better.

@@ -42,6 +42,10 @@ pub struct Timing {
     pub dur: Vec<f64>,
     /// Peak speed reached by each move (mm/s along its path); 0 for non-moves.
     pub peak: Vec<f64>,
+    /// Speed at the start and at the end of each move (mm/s), and its acceleration (mm/s²).
+    pub entry: Vec<f64>,
+    pub exit: Vec<f64>,
+    pub accel: Vec<f64>,
     /// Extra heating/cooling wait per event under the thermal model.
     pub thermal: Vec<f64>,
     pub total: f64,
@@ -213,7 +217,7 @@ fn make_block(ev: usize, m: &Move, lim: &Limits, model: &Model, prev: &mut Prev)
     Block { ev, distance, accel, cruise, entry, exit: safe, max_entry: vmax_j, nominal: cruise <= v_allow }
 }
 
-fn finish_chain(chain: &mut Vec<Block>, dur: &mut [f64], peak: &mut [f64]) {
+fn finish_chain(chain: &mut Vec<Block>, out: &mut Timing) {
     let n = chain.len();
     if n == 0 {
         return;
@@ -245,16 +249,17 @@ fn finish_chain(chain: &mut Vec<Block>, dur: &mut [f64], peak: &mut [f64]) {
         let exit = if i + 1 < n { chain[i + 1].entry } else { chain[i].exit };
         chain[i].exit = exit;
         let (t, vp) = trapezoid(&chain[i]);
-        dur[chain[i].ev] = t;
-        peak[chain[i].ev] = vp;
+        let (b, ev) = (&chain[i], chain[i].ev);
+        (out.dur[ev], out.peak[ev]) = (t, vp);
+        (out.entry[ev], out.exit[ev], out.accel[ev]) = (b.entry.min(vp), b.exit.min(vp), b.accel);
     }
     chain.clear();
 }
 
 pub fn plan(prog: &Program, lim: &Limits, model: &Model, thermal: Option<&Thermal>) -> Timing {
     let n = prog.events.len();
-    let mut dur = vec![0.0; n];
-    let mut peak = vec![0.0; n];
+    let zero = || vec![0.0; n];
+    let mut out = Timing { start: zero(), dur: zero(), peak: zero(), entry: zero(), exit: zero(), accel: zero(), thermal: zero(), total: 0.0, total_thermal: 0.0 };
     let mut chain: Vec<Block> = Vec::with_capacity(4096);
     let mut prev = Prev::default();
     for (i, ev) in prog.events.iter().enumerate() {
@@ -270,27 +275,27 @@ pub fn plan(prog: &Program, lim: &Limits, model: &Model, thermal: Option<&Therma
                             v = lim.max_speed[a] / c;
                         }
                     }
-                    dur[i] = d / v;
-                    peak[i] = v;
+                    out.dur[i] = d / v;
+                    (out.peak[i], out.entry[i], out.exit[i]) = (v, v, v);
                     continue;
                 }
                 let b = make_block(i, m, lim, model, &mut prev);
                 chain.push(b);
                 if chain.len() >= 100_000 {
-                    finish_chain(&mut chain, &mut dur, &mut peak);
+                    finish_chain(&mut chain, &mut out);
                 }
             }
             Event::Dwell { secs, .. } => {
-                finish_chain(&mut chain, &mut dur, &mut peak);
+                finish_chain(&mut chain, &mut out);
                 prev.valid = false;
-                dur[i] = *secs;
+                out.dur[i] = *secs;
             }
             Event::Sync { .. } => {
-                finish_chain(&mut chain, &mut dur, &mut peak);
+                finish_chain(&mut chain, &mut out);
                 prev.valid = false;
             }
             Event::ToolChange { from, to, .. } => {
-                finish_chain(&mut chain, &mut dur, &mut peak);
+                finish_chain(&mut chain, &mut out);
                 prev.valid = false;
                 let mut t = 0.0;
                 if *from >= 0 {
@@ -299,25 +304,21 @@ pub fn plan(prog: &Program, lim: &Limits, model: &Model, thermal: Option<&Therma
                 if *to >= 0 {
                     t += lim.load_time;
                 }
-                dur[i] = t;
+                out.dur[i] = t;
             }
             Event::Temp { .. } | Event::Fan { .. } | Event::ChamberAuto { .. } => {}
         }
     }
-    finish_chain(&mut chain, &mut dur, &mut peak);
-    let mut start = vec![0.0; n];
-    let mut t = 0.0;
+    finish_chain(&mut chain, &mut out);
     for i in 0..n {
-        start[i] = t;
-        t += dur[i];
+        out.start[i] = out.total;
+        out.total += out.dur[i];
     }
-    let total = t;
-    let thermal_w = match thermal {
-        Some(th) => thermal_waits(prog, &dur, th),
-        None => vec![0.0; n],
-    };
-    let total_thermal = total + thermal_w.iter().sum::<f64>();
-    Timing { start, dur, peak, thermal: thermal_w, total, total_thermal }
+    if let Some(th) = thermal {
+        out.thermal = thermal_waits(prog, &out.dur, th);
+    }
+    out.total_thermal = out.total + out.thermal.iter().sum::<f64>();
+    out
 }
 
 /// Simple rate-limited heater model: temperatures move toward their targets at fixed rates

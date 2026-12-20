@@ -173,6 +173,28 @@ All its results have low confidence: no print of ours has confirmed them.
 - Limits of the model: no creep, no permanent bending, support counts as joined to the part, thin walls in large blocks are too stiff.
   We did not calculate the test part of Farh and Gribniak again (it moved 6.5 mm at its ends).
 
+## Pressure in the nozzle, step 8 of the `accurate` mode (2026-12-19)
+
+`verifier/src/pressure.rs`. Pressure holds K · v more filament in the nozzle (K: pressure factor in s, v: filament speed). The plastic comes out at
+`held / K`. The printer adds its own K · v, so only the error of its K makes a wall uneven. All results have low confidence: no print has confirmed them.
+
+- **K of the X1C.** Bambu's start G-code uses these values if its calibration fails: 0.08 (nozzle 0.2 mm), 0.02 (0.4), 0.015 (0.6), 0.01 (0.8). The profiles have
+  no `pressure_advance`. The last `M900 K` before a move counts. Bambu does not document `M900 L` and `M`.
+- **Error of K: 33%, an estimate.** Automatic calibration of one filament again and again gave 0.011 to 0.022. Other users got 0.020 to 0.028 for PLA+ and usually
+  ±4% from spool to spool (https://forum.bambulab.com/t/flow-rate-and-pressure-advance-calibration-data-on-multiple-filaments/25065).
+- **Check with a study.** Kazmer and Peterson (https://par.nsf.gov/servlets/purl/10341316) printed one wall of ABS without compensation: 0.26 mm wide at the start,
+  1.27 mm at the end, planned 0.5 mm. The model gives this with K from 0.03 to 0.05 s (a Rust test). With compensation they still had 0.39 and 0.75 mm.
+- Another study measured 0.07 to 0.32 s on other machines
+  (https://utw10945.utweb.utexas.edu/sites/default/files/2023/070%20SystemIdentificationofFusedFilamentFabricationAdditiveManufacturingExtrusionandSpreadingD.pdf).
+  So real plastic also has a slow part. The model does not have it.
+- **A wait of 1 s or more takes the pressure away.** Without this rule, each filament change gave a false blob of 1 to 2 mm. Bambu's G-code waits 3 s there and
+  adds 2 mm "for filament spillage during wait".
+- Ten local slices: 0.04 to 0.18 mm out, less than 1% of the wall length is uneven. The worst places are ends of walls directly after a long, fast line.
+- A line of 0.42 mm almost never gets `line_too_thin` from the error of K: at most 1/4 of the plastic is missing. It finds a push back that is smaller than the retraction.
+- **R1.** A travel after a retraction leaks almost nothing in this model. This does not cancel a risk of the `fast` mode: moisture and gravity are not in the model,
+  and we found no measured quantity for a leak.
+- Not in the model: the form of the compensation in Bambu's firmware (not published; we use K · v, with jumps), limits of the extruder motor, a K for each filament (no data for ABS).
+
 ## Lift by plate and filament (2026-12-19)
 
 - **Benchmark for ABS.** Ramian, Ramian and Dziob, Materials 14 (2021) 7070 (https://www.mdpi.com/1996-1944/14/22/7070) printed blocks of 30 mm

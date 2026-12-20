@@ -184,7 +184,7 @@ A risk is a possible problem. It never becomes a `fail` and never changes the ex
 | R7 print becomes loose | A tall object on a small foot | low |
 | R9 moisture | A filament that was in air of more than 50% humidity. Wet plastic makes a weaker part | medium or low |
 
-R2 (blobs) does not exist yet. R8 (warping) is only in the `accurate` mode. Each risk has `risk`, `name`, `count`, `new` and the
+R2 (blobs) and R8 (warping) are only in the `accurate` mode. Each risk has `risk`, `name`, `count`, `new` and the
 first 20 `findings`. A finding has `kind`, `confidence`, `line`, `layer`, `to_layer`, `time_s`, `position`, `model_position`, `object`,
 `filament`, `value`, `limit`, `unit` and `in_reference`: true if the reference has the same problem, false if it does not, null if
 nothing was compared. `new` counts the ones that the reference does not have.
@@ -202,7 +202,7 @@ confidence. `materials` in the JSON shows for each filament the file, the `humid
 ### The `accurate` mode
 
 `python3 scripts/simulate.py FILE [options]` calculates the heat flow in a sliced print (.gcode or .gcode.3mf) with small cubes
-(voxels). It finds small areas that stay too soft. Then it calculates how the plastic moves. Everything else in the report is the same as without it. It changes no score and
+(voxels). It finds small areas that stay too soft. Then it calculates how the plastic moves, and the pressure in the nozzle. Everything else in the report is the same as without it. It changes no score and
 no exit code. First it shows the estimated run time for each voxel size. Then it uses voxels of 0.2 mm, or the smallest larger ones
 that are fast enough. The estimate is for the heat only: the movement usually adds 2 to 40 s.
 
@@ -214,7 +214,7 @@ that are fast enough. The estimate is for the heat only: the movement usually ad
 | `--voxel MM` | Voxel size, 0.1 to 0.5 |
 | `--chamber C` | Air temperature in the printer. Default: calculated from the plate, the room and the chamber fan, with a warning |
 | `--room C` | Temperature around the printer. Default 23 |
-| `--without STEPS` | Do not calculate `shrinkage`, `gravity` or `force` (with commas between them) |
+| `--without STEPS` | Do not calculate `shrinkage`, `gravity`, `force` or `pressure` (with commas between them) |
 | `--plate N` | The plate of a .3mf file |
 | `--ref FILE`, `--rh`, `--effect` | As for `gbench` |
 | `--json FILE` | Writes the full report |
@@ -247,6 +247,17 @@ risks have low confidence, and they never make a check fail.
 | `sag` | Beads without support: length, temperature and sag |
 | `force` | `hits`: moves that touch plastic that moved up. `most_n`: largest force. `feet`: the side force that each foot holds |
 | `risks`, `count` | R5 `curl`, `sag`; R7 `nozzle_pushes_print_loose`, `shrinkage_pulls_print_loose`; R8 `lifts_from_plate`, `nozzle_hits_moved_plastic`, `toolhead_hits_moved_plastic` |
+
+`--accurate` also writes `pressure`: how uneven the visible walls can be if the pressure factor (K of `M900`) of the printer is wrong by 33%.
+Nobody knows the real error, so it shows where to look, not that there is a defect. All its risks have low confidence.
+
+| Field of `pressure` | Meaning |
+|---|---|
+| `factor_s`, `factor_source`, `error` | The pressure factor (s), from the G-code (`gcode`) or Bambu's value for the `nozzle`, and its error |
+| `wall_mm`, `uneven` | Length of the visible walls, and the part of it (0 to 1) that moves more than the limit of 0.05 mm |
+| `most_out_mm`, `most_in_mm` | How far the surface of a wall moves at most |
+| `leak_mm3` | Plastic that comes out in open air between visible walls. 0 if the effect `stringing` is off |
+| `risks`, `count` | R2 `line_too_wide` (a blob), `line_too_thin`; R1 `leak_in_open_air` (thickness of the string). `in_fast`: the `fast` mode gives R1 there too |
 
 ## “No route to host” on macOS
 

@@ -94,11 +94,12 @@ def write_3mf(path, parts, unit='millimeter', extra=''):
 
 # ---------------------------------------------------------------- a printer made of a socket pair
 
+TAG = '0123456789ABCDEF'        # made up
 STATUS = {'ams': {'ams': [{'id': '0', 'tray': [
-    {'id': '0', 'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': 'C12E1FFF', 'remain': 40, 'tray_weight': '1000'},
-    {'id': '1', 'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': '000000FF', 'remain': -1, 'tray_weight': '0'},
+    {'id': '0', 'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': 'C12E1FFF', 'remain': 40, 'tray_weight': '1000', 'tag_uid': TAG},
+    {'id': '1', 'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': '000000FF', 'remain': -1, 'tray_weight': '0', 'tag_uid': TAG},
     {'id': '2'},
-    {'id': '3', 'tray_type': 'PLA', 'tray_sub_brands': '', 'tray_info_idx': 'GFL00', 'tray_color': 'FFFFFF00'}]}]},
+    {'id': '3', 'tray_type': 'PLA', 'tray_sub_brands': '', 'tray_info_idx': 'GFL00', 'tray_color': 'FFFFFF00', 'tag_uid': '0' * 16}]}]},
     'vt_tray': {'id': '254', 'tray_type': '', 'tray_color': '00000000'}, 'nozzle_diameter': '0.4', 'nozzle_type': 'hardened_steel', 'gcode_state': 'IDLE'}
 
 

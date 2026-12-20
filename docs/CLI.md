@@ -32,6 +32,7 @@ The default output stays in `prints/<model>/`.
 | `--open` | Open the result in Bambu Studio, unless there is a question |
 
 Exit 0: done. Exit 1: the last line is `{"error": ..., "warnings": [...]}`. Exit 2: wrong options.
+An error that starts with `ask the user which filament is in` means: a spool without a Bambu tag has no valid entry in `[loaded]`. Ask, note the answer, run again.
 
 ### The same fit again: `--lock`
 
@@ -334,7 +335,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 
 | Command | What it does |
 |---|---|
-| `scripts/printer.py [--json] [--save]` | What is loaded; `--save` writes it to `[loaded]`. Only reads the printer |
+| `scripts/printer.py [--json] [--save]` | What is loaded; `unknown` lists the slots that only the user can name. `--save` writes the Bambu spools and empty slots to `[loaded]`. Only reads the printer |
 | `scripts/config.py` | Shows `[loaded]` and the inventory with its ids |
 | `scripts/config.py loaded hotend=0.4 A4=pla-jade-white` | Records a swap the user made |
 | `scripts/look.py LEFT [RIGHT] [--out DIR] [--crop X,Y,W,H] [--spots N] [--plate N]` | Draws one print or compares two; says how much detail is missing |

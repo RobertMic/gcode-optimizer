@@ -193,10 +193,13 @@ replace it yourself:
 security add-generic-password -U -s gcode-optimizer -a printer-address -w
 ```
 
-The code is only sent to a device that proves with Bambu Lab's certificate that it is one. What the printer says
-about its slots wins over `[loaded]`; if it is off, `[loaded]` is used, with a warning. The printer only recognises
-Bambu's own spools by their chip. For others, `[loaded]` says what they really are.
-`python3 scripts/printer.py --save` copies the printer's slots into `[loaded]`.
+The code is only sent to a device that proves with Bambu Lab's certificate that it is one.
+
+The printer knows only two things for sure: a Bambu spool, by its chip, and an empty slot, by its sensor. There it wins over
+`[loaded]`, and you get a warning if they differ. For each other spool, only `[loaded]` counts, not the name that is set on
+the printer. If `[loaded]` has no entry for it, or names a Bambu spool, the script stops and asks you what it is. If the
+printer is off, `[loaded]` is used, with a warning.
+`python3 scripts/printer.py --save` writes the Bambu spools and the empty slots into `[loaded]`.
 
 If you see **No route to host** on macOS, check **System Settings > Privacy & Security > Local Network**
 for the app running the optimizer. For example, Codex running inside ChatGPT needs ChatGPT's permission

@@ -35,21 +35,10 @@ The first experiments are in README.md; the specification of the simulator is do
 - One entry point for slicing (the user agreed on 2026-12-20, to do later). `autoprint.py` is that entry point: the caller gives a model and
   the priorities, and must not need to know about Bambu's slicer, the search or `gopt`. In one session the LLM still had to do
   these by hand. Do them in this order:
-  1. Spools (the user's rules, 2026-12-20). Trust the printer only for a Bambu spool with an RFID tag, because only the tag proves what is in the slot.
-     Each other report is a setting that a person selected: treat the slot as unknown, also if it has a name such as PolyLite or Generic PLA.
-     `[loaded]` in config.toml is an overlay that says what the unknown spools are:
-
-     | The slot | config.toml says | Use |
-     |---|---|---|
-     | Has a Bambu tag | Something else | The printer. config.toml is wrong: say so. |
-     | No tag (unknown) | A spool of another brand | config.toml, without `--use`. Example: A4 reports PolyLite, clear, and holds `polysonic-white`. |
-     | No tag (unknown) | A Bambu spool | Nothing. config.toml is wrong, because a Bambu spool has a tag: say so. |
-
-     - Not built. Now `printer.loaded` trusts each slot that has a name, and believes config.toml in row 3.
-     - How to see the tag: `tag_uid` is not all zeros ([printer](findings/printer.md)). `slots()` must pass on yes or no, never the number, which is private.
-     - To decide: what to do for an unknown slot without an entry in config.toml (proposal: ask the user), and what `[loaded]` does when the
-       printer is off (now it is the fallback).
-     - Silk Gold has a tag and reports #FFC600, not #E5B03D. That is an error in the match with the inventory, not a job for the overlay.
+  1. Spools: the rules are built ([printer](findings/printer.md), "Which source names a spool"). Still to do:
+     - Ask the user what `[loaded]` must do when the printer is off. Now it is the fallback, with a warning.
+     - The comment above `[loaded]` in config.toml still says that the printer's slots win. It was not changed, because the user had
+       uncommitted values in that file, and then `./dev merge` can stop.
 
      Find spools with a special look by colour: gray gave olive ABS, not the gray Sparkle
      ([choosing](findings/choosing.md)).

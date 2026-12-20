@@ -1,7 +1,7 @@
-import errno, json, os, re, shutil, socket, ssl, subprocess, tempfile, threading, unittest
+import errno, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, unittest
 from unittest.mock import patch
 import helpers
-from helpers import STATUS, FakePrinter
+from helpers import STATUS, TAG, FakePrinter
 import config, printer
 
 
@@ -55,6 +55,17 @@ class Understanding(unittest.TestCase):
         self.assertEqual([x['slot'] for x in s], ['A1', 'A2', 'A4'], 'empty slots and an unknown external spool are left out')
         self.assertEqual((s[0]['colour'], s[0]['clear'], s[0]['remain'], s[0]['weight']), ('#C12E1F', False, 40, 1000))
         self.assertEqual((s[2]['clear'], s[2]['name'], s[2]['remain']), (True, 'PLA', -1))
+        self.assertEqual([x['tag'] for x in s], [True, True, False])
+        self.assertNotIn(TAG, str(printer.reading(STATUS)), "the tag's number is private")
+
+    def test_the_sensor_says_which_slots_are_empty(self):
+        t = {'tray_type': 'PLA', 'tray_color': '112233FF'}
+        ams = lambda bits: {'ams': {'tray_exist_bits': bits, 'ams': [{'id': '0', 'tray': [dict(t, id='0'), {'id': '1'}, {'id': '2'}, dict(t, id='3')]}, {'id': '1', 'tray': [dict(t, id='0')]}]}}
+        r = printer.reading(ams('13'))
+        self.assertEqual([(s['slot'], s['type']) for s in r['slots']], [('A1', 'PLA'), ('A2', ''), ('B1', 'PLA')], 'A2 holds a spool that nobody named; A4 keeps an old setting')
+        self.assertEqual(r['empty'], ['A3', 'A4', 'B2', 'B3', 'B4'])
+        for bits in (None, '', 'xyz'):
+            self.assertEqual(printer.reading(ams(bits))['empty'], [], 'nothing is called empty without the sensor')
 
     def test_second_ams_and_external_spool(self):
         t = {'tray_type': 'PETG', 'tray_color': '112233FF', 'tray_info_idx': 'GFG99'}
@@ -102,10 +113,10 @@ class WhatIsLoaded(unittest.TestCase):
         self.assertEqual(r['source'], 'printer')
         self.assertEqual({s['slot']: s.get('id') for s in r['slots']}, {'A1': 'red', 'A2': 'black', 'A3': 'olive', 'A4': 'clear'})
         self.assertEqual(r['slots'][0]['remain'], 40, 'only the printer knows how much is left')
-        self.assertIn('does not know what is in A3', ' '.join(r['warnings']))
+        self.assertIn('does not say if anything is in A3', ' '.join(r['warnings']))
 
     def test_the_printer_wins_over_an_outdated_config(self):
-        t = {'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': 'F4EE2AFF'}
+        t = {'tray_type': 'PLA', 'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': 'F4EE2AFF', 'tag_uid': TAG}
         r = self.read(ams=self.trays(t))
         self.assertEqual(r['slots'][0]['id'], 'yellow')
         self.assertIn('config.toml says A1 holds Bambu PLA Basic #C12E1F, but the printer reports', ' '.join(r['warnings']))
@@ -113,10 +124,81 @@ class WhatIsLoaded(unittest.TestCase):
     def test_the_config_says_which_generic_filament_it_is(self):
         t = {'tray_type': 'PLA', 'tray_sub_brands': '', 'tray_info_idx': 'GFL99', 'tray_color': 'FFFFFFFF'}
         c = helpers.shop(printer={'access_code_from': 'keychain'}, load={'hotend': 0.4, 'A1': 'fast-white'})
-        self.assertEqual(self.read(c, ams=self.trays(t))['slots'][0]['preset'], 'PolySonic PLA')
+        r = self.read(c, ams=self.trays(t))
+        self.assertEqual((r['slots'][0]['preset'], r['unknown']), ('PolySonic PLA', []))
+
+    def slot_a1(self, has, tag=False, bits='1', **t):
+        """The reading with only A1, which config.toml says holds `has`."""
+        t = {'tray_type': 'PLA', 'tray_color': 'FFFFFFFF', 'tag_uid': TAG if tag else '0' * 16, **t}
+        c = helpers.cfg(filaments=helpers.SHELF, printer={'access_code_from': 'keychain'}, loaded={'A1': has} if has else {})
+        r = self.read(c, ams={**self.trays(t), 'tray_exist_bits': bits})
+        return [s.get('id') for s in r['slots']], [u['slot'] for u in r['unknown']], ' '.join(r['warnings'])
+
+    def test_without_a_tag_only_the_config_counts(self):
+        claim = {'tray_sub_brands': 'PLA Basic', 'tray_info_idx': 'GFA00', 'tray_color': 'C12E1FFF'}     # picked by hand on the screen
+        self.assertEqual(self.slot_a1('fast-white', **claim), (['fast-white'], [], ''))
+        self.assertEqual(self.slot_a1('clear', tray_type='', tray_color=''), (['clear'], [], ''))
+        self.assertEqual(self.slot_a1(None, **claim), ([], ['A1'], ''), 'what the printer says is no reason to guess')
+        ids, unknown, w = self.slot_a1('red', **claim)
+        self.assertEqual((ids, unknown), ([], ['A1']))
+        self.assertIn('a Bambu spool has a tag and this one has none', w)
+        self.assertIn('change the setting on the printer', self.slot_a1('fast-white', tray_type='PETG')[2])
+
+    def test_with_a_tag_the_config_is_wrong(self):
+        ids, unknown, w = self.slot_a1('fast-white', tag=True, tray_sub_brands='PLA Basic', tray_color='C12E1FFF')
+        self.assertEqual((ids, unknown), (['red'], []))
+        self.assertIn('config.toml says A1 holds PolySonic PLA', w)
+
+    def test_a_tag_with_another_gold_than_the_shop(self):
+        gold = dict(tag=True, tray_sub_brands='PLA Silk', tray_color='FFC600FF')
+        self.assertEqual(self.slot_a1('gold', **gold), (['gold'], [], ''))
+        self.assertEqual(self.slot_a1('red', **gold)[0], [None], 'only the config entry gets this allowance')
+
+    def test_an_empty_slot_is_empty(self):
+        for has in ('red', 'fast-white'):
+            ids, unknown, w = self.slot_a1(has, bits='0')
+            self.assertEqual((ids, unknown), ([], []))
+            self.assertIn('the slot is empty', w)
+        self.assertEqual(self.slot_a1(None, bits='0'), ([], [], ''))
+
+    def test_the_external_spool_is_what_the_config_says(self):
+        t = {'tray_type': 'TPU', 'tray_color': '0072CEFF'}
+        c = lambda **kw: helpers.cfg(filaments=helpers.SHELF, printer={'access_code_from': 'keychain'}, loaded=kw)
+        self.assertEqual([s['id'] for s in self.read(c(EXT='flex'), ams={}, vt_tray=t)['slots']], ['flex'])
+        r = self.read(c(), ams={}, vt_tray=t)
+        self.assertEqual((r['slots'], r['unknown']), ([], []), 'an old setting there must not stop each print')
+        self.assertIn('left out', r['warnings'][0])
+
+    def test_an_unknown_spool_stops_the_job_until_the_user_names_it(self):
+        import autoprint as ap
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        box = helpers.write_stl(os.path.join(d, 'b.stl'), *helpers.box(0, 0, 0, 9, 9, 9))
+        now = {**helpers.loaded(helpers.slot('A1')), 'unknown': [{'slot': 'A4', 'why': 'not set on the printer'}]}
+
+        class Past(Exception):
+            pass
+        def job(**kw):
+            a = type('A', (), dict(model=[box], out=None, warnings=[], sliders={}, decline=[], use={}, filament=None, filaments=None))()
+            vars(a).update(kw)
+            with patch.object(ap, 'cache_prune', side_effect=Past):
+                ap.run(a, self.cfg, now)
+        with self.assertRaisesRegex(ap.Failed, r'ask the user which filament is in A4.*loaded A4=ID'):
+            job()
+        for kw in ({'use': {'A4': 'fast-white'}}, {'use': {'A4': ''}}, {'filament': 'Generic PLA'}, {'filaments': 'project'}):
+            with self.assertRaises(Past):
+                job(**kw)
+
+    def test_save_writes_no_claim_of_the_printer(self):
+        c = helpers.shop(printer={'access_code_from': 'keychain'}, load={'hotend': 0.4, 'A2': '', 'A4': 'white'})
+        read = lambda cfg: printer.reading({**STATUS, 'ams': {**STATUS['ams'], 'tray_exist_bits': 'b'}})
+        r = printer.loaded(c, read)
+        with (patch.object(config, 'load', return_value=c), patch.object(printer, 'loaded', return_value=r), patch.object(config, 'record') as rec,
+              patch.object(sys, 'argv', ['printer.py', '--save']), patch('builtins.print')):
+            printer.main()
+        rec.assert_called_once_with({'A1': 'red', 'A2': 'black', 'A3': ''})
 
     def test_a_spool_that_is_not_in_the_inventory_is_still_used(self):
-        t = {'tray_type': 'PETG', 'tray_sub_brands': 'PETG HF', 'tray_info_idx': 'GFG02', 'tray_color': '00FF00FF'}
+        t = {'tray_type': 'PETG', 'tray_sub_brands': 'PETG HF', 'tray_info_idx': 'GFG02', 'tray_color': '00FF00FF', 'tag_uid': TAG}
         s = self.read(ams=self.trays(t))['slots'][0]
         self.assertEqual((s['type'], s.get('id')), ('PETG', None))
 

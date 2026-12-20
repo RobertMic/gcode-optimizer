@@ -2,7 +2,9 @@
 
 usage: python3 printer.py            show what is loaded
        python3 printer.py --json     the same as JSON
-       python3 printer.py --save     and write it into [loaded] in config.toml
+       python3 printer.py --save     and write the Bambu spools and empty slots into [loaded]
+
+The printer knows a Bambu spool by its RFID tag, and an empty slot by its sensor. What else is in a slot, only [loaded] says.
 
 Bambu Studio's command line cannot do this, so this talks to the printer itself over the local network, the
 way Bambu Studio does (MQTT over TLS, port 8883). It only ever sends one request, "send me your full status".
@@ -179,25 +181,39 @@ def fetch_status(sock, serial, code, timeout=15):
 
 # ---------------------------------------------------------------- what the status means
 
+def in_slot(status, ams, tray):
+    """Is there filament in this AMS slot? The slot has a sensor. None: the printer did not say."""
+    bits = str((status.get('ams') or {}).get('tray_exist_bits') or '')
+    return bool(int(bits, 16) >> (4 * ams + tray) & 1) if ams < 4 and re.fullmatch(r'[0-9A-Fa-f]{1,8}', bits) else None
+
+
+def empty(status):
+    """The AMS slots that hold nothing, going by their sensors."""
+    n = sorted({int(a.get('id', 0)) for a in (status.get('ams') or {}).get('ams') or []})
+    return [f'{chr(65 + a)}{t + 1}' for a in n if a < 4 for t in range(4) if in_slot(status, a, t) is False]
+
+
 def slots(status):
-    """[{slot, type, name, filament_id, colour, clear, remain, weight, humidity}] for every slot the printer can name.
+    """[{slot, type, name, filament_id, colour, clear, tag, remain, weight, humidity}] for every slot that holds something.
+    `tag`: the spool has Bambu's RFID tag, so the printer knows what it is. Without one, type, name and colour are only what
+    somebody picked on the printer's screen, and type is '' if nobody did. The tag's number is private and stays here.
     `humidity` is the relative humidity (%) in the AMS that holds the spool. It is None for the external spool, and for an
     AMS that sends only its index from 1 to 5."""
     out = []
 
-    def tray(label, t, humidity=None):
-        if not isinstance(t, dict) or not t.get('tray_type'):
+    def tray(label, t, humidity=None, there=None):
+        if not isinstance(t, dict) or there is False or not (there or t.get('tray_type')):
             return
         c = re.sub(r'[^0-9A-Fa-f]', '', str(t.get('tray_color') or '')).upper().ljust(8, 'F')
         num = lambda k, d: int(float(t.get(k))) if re.fullmatch(r'-?\d+(\.\d+)?', str(t.get(k, ''))) else d
-        out.append({'slot': label, 'type': t['tray_type'], 'name': t.get('tray_sub_brands') or t['tray_type'], 'filament_id': t.get('tray_info_idx') or '',
+        out.append({'slot': label, 'type': t.get('tray_type') or '', 'name': t.get('tray_sub_brands') or t.get('tray_type') or '', 'tag': bool(str(t.get('tag_uid') or '').strip('0')), 'filament_id': t.get('tray_info_idx') or '',
                     'colour': '#' + c[:6], 'clear': int(c[6:8], 16) < 128, 'remain': num('remain', -1), 'weight': num('tray_weight', 0), 'humidity': humidity})
     for a in (status.get('ams') or {}).get('ams') or []:
         n = int(a.get('id', 0))
         raw = str(a.get('humidity_raw', ''))
         rh = float(raw) if re.fullmatch(r'\d{1,3}(\.\d+)?', raw) and 0 < float(raw) <= 100 else None
         for t in a.get('tray') or []:
-            tray(f'{chr(65 + n)}{int(t.get("id", 0)) + 1}' if n < 26 else f'HT-{chr(65 + n - 128)}', t, rh)
+            tray(f'{chr(65 + n)}{int(t.get("id", 0)) + 1}' if n < 26 else f'HT-{chr(65 + n - 128)}', t, rh, in_slot(status, n, int(t.get('id', 0))))
     ext = status.get('vir_slot') if isinstance(status.get('vir_slot'), list) else [status.get('vt_tray')]
     for i, t in enumerate(ext):
         tray('EXT' if i == 0 else f'EXT{i + 1}', t)
@@ -219,7 +235,7 @@ def heat(status):
 
 def reading(status):
     d = re.fullmatch(r'\d+(\.\d+)?', str(status.get('nozzle_diameter', '')))
-    return {'slots': slots(status), 'hotend': float(d.group()) if d else None, 'hotend_material': status.get('nozzle_type') or None,
+    return {'slots': slots(status), 'empty': empty(status), 'hotend': float(d.group()) if d else None, 'hotend_material': status.get('nozzle_type') or None,
             'state': status.get('gcode_state') or None, 'heat': heat(status)}
 
 
@@ -320,26 +336,32 @@ def live(cfg, timeout=15):
     raise AddressProblem('no printer found on this network, and no address is saved in the Mac keychain; is it on?')
 
 
-def same(s, item):
-    """Could the spool the printer reports be this one from the inventory? For other brands the printer only knows
-    "PLA" and a colour someone picked on its screen, so those are compared less strictly."""
+def same(s, item, near=6):
+    """Could this spool with a Bambu tag be this one from the inventory? `near`: how far apart the two colours may be."""
     if filaments.kind(s['type']) != filaments.kind(item['type']) or s['clear'] != item['clear']:
         return False
-    own = filaments.family(s['name']).removeprefix('Bambu ').lower()
-    generic = s['filament_id'][:3] in ('', 'GFL', 'GFG', 'GFN') or s['filament_id'].endswith('99') or own == (s['type'] or '').lower()
-    if not generic and own != filaments.family(item['name']).removeprefix('Bambu ').lower():
+    if filaments.family(s['name']).removeprefix('Bambu ').lower() != filaments.family(item['name']).removeprefix('Bambu ').lower():
         return False
     if s['clear']:      # the printer gives transparent filament a meaningless colour, often black
         return True
-    return min(filaments.delta(s['colour'], c) for c in item['colours']) < (20 if generic or len(item['colours']) > 1 else 6)
+    return min(filaments.delta(s['colour'], c) for c in item['colours']) < (20 if len(item['colours']) > 1 else near)
+
+
+def ask_about(unknown):
+    """What to ask the user about the slots in loaded()['unknown'], and how to note the answer."""
+    k = unknown[0]['slot']
+    return ('ask the user which filament is in ' + ', '.join(f"{u['slot']} ({u['why']})" for u in unknown) + '. There is no Bambu tag there, so the printer cannot know. '
+            f'Then note the answer: python3 scripts/config.py loaded {k}=ID (without loaded and what follows, it lists the ids), or add --use {k}=ID for one print')
 
 
 def loaded(cfg, read=live):
-    """What is on the printer: its own report where it gives one, [loaded] in config.toml for the rest.
-    Returns {'slots', 'hotend', 'plate', 'source', 'warnings', 'setup', 'heat'}; `heat` is the report of `heat()` or None; `setup` is None, or what the user has to do
-    so that the printer can be read. Slots that match the inventory carry its id."""
+    """What is on the printer. A spool with Bambu's tag: what the printer says. Any other spool: what [loaded] in config.toml
+    says, as the printer cannot know. An empty slot: the printer has a sensor there.
+    Returns {'slots', 'unknown', 'hotend', 'plate', 'source', 'warnings', 'setup', 'heat'}. `unknown`: [{slot, why}], filament that only
+    the user can name. `setup` is None, or what the user has to do so that the printer can be read. Slots that match the
+    inventory carry its id. `heat` is the report of `heat()` or None."""
     mine = {k: filaments.spool(cfg['filaments'][i], k) if i else None for k, i in cfg['loaded']['slots'].items()}
-    out = {'hotend': cfg['loaded']['hotend'], 'plate': cfg['loaded']['plate'], 'source': 'config.toml', 'warnings': [], 'setup': None, 'heat': None}
+    out = {'hotend': cfg['loaded']['hotend'], 'plate': cfg['loaded']['plate'], 'source': 'config.toml', 'warnings': [], 'setup': None, 'unknown': [], 'heat': None}
     if cfg['access_code_from'] == 'off':
         return dict(out, slots=[s for s in mine.values() if s])
     try:
@@ -351,19 +373,40 @@ def loaded(cfg, read=live):
         elif isinstance(e, AddressProblem):
             out['setup'] = address_setup()
         return dict(out, slots=[s for s in mine.values() if s])
-    slots = []
+    slots, wrong = [], lambda k, m, but: out['warnings'].append(f'config.toml says {k} holds {filaments.title(m)}, but {but}')
     for s in r['slots']:
-        m = mine.pop(s['slot'], None)
-        match = m if m and same(s, m) else next((x for x in (filaments.spool(i, s['slot']) for i in cfg['filaments'].values()) if same(s, x)), None)
-        if match:       # the inventory knows more about it: the exact product, a note
-            s = dict(match, remain=s['remain'], weight=s['weight'] or match['weight'], humidity=s.get('humidity'))
-        if m and match is not m:
-            out['warnings'].append(f"config.toml says {s['slot']} holds {filaments.title(m)}, but the printer reports {filaments.title(s)}; used what the printer says")
+        k = s['slot']
+        m = mine.pop(k, None)
+        if s['tag']:
+            match = m if m and same(s, m) else next((x for x in (filaments.spool(i, k) for i in cfg['filaments'].values()) if same(s, x)), None)
+            # the tag of Silk Gold says #FFC600 and Bambu's shop #E5B03D, 7.7 apart: believe the config if nothing else fits
+            match = match or (m if m and same(s, m, 8) else None)
+            if match:       # the inventory knows more about it: the exact product, a note
+                s = dict(match, remain=s['remain'], weight=s['weight'] or match['weight'], humidity=s['humidity'])
+            if m and match is not m:
+                wrong(k, m, f'the printer reports {filaments.title(s)}; used what the printer says')
+        elif k.startswith('EXT'):       # nothing reads a tag there, and nothing senses a spool: only the config can know
+            if not m:
+                out['warnings'].append(f"the printer is set to {s['name']} on {k}, but nothing can check that and config.toml has no entry for it; left out")
+                continue
+            s = dict(m, humidity=s['humidity'])
+        elif not m or m['name'].startswith('Bambu '):
+            if m:
+                wrong(k, m, 'a Bambu spool has a tag and this one has none')
+            out['unknown'].append({'slot': k, 'why': f'set to {filaments.title(s)} on the printer' if s['type'] else 'not set on the printer'})
+            continue
+        else:
+            if s['type'] and filaments.kind(s['type']) != filaments.kind(m['type']):
+                out['warnings'].append(f"the printer is set to {s['type']} for {k}, but config.toml says {filaments.title(m)}: change the setting on the printer, or Bambu Studio cannot use the slot")
+            s = dict(m, humidity=s['humidity'])
         slots.append(s)
     for k, m in mine.items():
-        if m:
-            out['warnings'].append(f'the printer does not know what is in {k}; took {filaments.title(m)} from config.toml')
+        if m and k in r['empty']:
+            wrong(k, m, 'the slot is empty')
+        elif m:
+            out['warnings'].append(f'the printer does not say if anything is in {k}; took {filaments.title(m)} from config.toml')
             slots.append(m)
+    out['empty'] = r['empty']
     if out['hotend'] is None:
         out['hotend'] = r['hotend']
     elif r['hotend'] and r['hotend'] != out['hotend']:
@@ -393,14 +436,16 @@ def main():
     if h and h['chamber'] is not None:
         print(f"air in the printer: {h['chamber']:.0f} °C" + ('' if h['plate'] is None else f", plate {h['plate']:.0f} °C")
               + ('' if h['chamber_fan'] is None else f", chamber fan {h['chamber_fan']}%") + (f", layer {h['layer']}" if h['layer'] else ', no print'))
+    if r['unknown']:
+        print('\n' + ask_about(r['unknown']))
     if r['setup']:
         print('\n' + r['setup'])
     if '--save' in sys.argv:
         if r['source'] != 'printer':
             sys.exit('not saved: the printer was not read')
-        new = {s['slot']: s['id'] for s in r['slots'] if s.get('id')}
+        new = {s['slot']: s['id'] for s in r['slots'] if s.get('id')} | {k: '' for k in r['empty'] if cfg['loaded']['slots'].get(k)}
         config.record(new)
-        print('saved in config.toml: ' + ', '.join(f'{k} = {v}' for k, v in new.items()))
+        print('saved in config.toml: ' + ', '.join(f'{k} = {v or "empty"}' for k, v in new.items()))
 
 
 if __name__ == '__main__':

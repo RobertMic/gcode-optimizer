@@ -884,6 +884,9 @@ def run(a, cfg, loaded=None):
     now = loaded or printer.loaded(cfg)         # as it is
     warn += now['warnings']
     loaded = swapped_in(now, a.use, cfg)        # as the user agreed it will be
+    unknown = [u for u in now.get('unknown', []) if u['slot'] not in (a.use or {})]
+    if unknown and not a.filament and a.filaments != 'project':
+        raise Failed(printer.ask_about(unknown))
     sizes = [h['diameter'] for h in cfg['hotends']]
     fitted = [loaded['hotend']] if loaded['hotend'] else sizes      # nobody said which one is fitted: any will do
     by_size = {h['diameter']: h for h in cfg['hotends']}

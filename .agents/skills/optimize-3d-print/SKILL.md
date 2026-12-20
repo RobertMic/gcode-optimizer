@@ -196,11 +196,12 @@ in Preview. Nearby paths alone cannot establish complete coverage.
 |---|---|
 | `No route to host` on macOS | Check System Settings > Privacy & Security > Local Network for the app running the script (e.g. ChatGPT or Terminal). Retry `python3 scripts/printer.py`. |
 | `could not read the printer` | It used `[loaded]` in `config.toml`. Say so and ask the user to check the slots. |
-| `config.toml says ... but the printer reports ...` | The printer won. If a spool was changed, offer `python3 scripts/printer.py --save`. |
+| `config.toml says ..., but ...` | The entry is wrong: the slot has a Bambu tag of another spool, has no tag, or is empty. Tell the user. For a changed Bambu spool or an empty slot, offer `python3 scripts/printer.py --save`. |
+| `change the setting on the printer` | The type that is set for the slot is not the type of the spool. Tell the user to change it on the printer, or to select the slot by hand in Bambu Studio. |
 | `too coarse for this model` | The fitted hot end cannot draw the details. The file is sound but will look poor. Say so clearly. |
 | `sparse_infill_pattern` at 100% | Check the input and locked settings. Use `alignedrectilinear` for solid infill. |
 | `has no settings for` | Bambu does not support this filament on this hot end; careful settings were made up. It may clog. Say so. |
-| `config.toml says ...`, but the printer has no name for that spool (PolySonic, for example) | The user is right, not the printer. Add the slot to `--use` for each print, such as `--use A4=polysonic-white`. Tell the user to select that slot by hand in Bambu Studio. |
+| `ask the user which filament is in A4 ...` | The spool has no Bambu tag and `[loaded]` does not name it. Ask the user. Never guess, also if the printer shows a name. Then run the command in the message. If the spool is not in the inventory, ask for the brand, type and colour, and add it. |
 | `do not know which filaments are loaded` | Printer off or not set up. Offer `--filaments project` or `--filament "NAME"`. |
 | `holds sliced G-code but no model` | They gave a finished print file. Ask for the project or the model. |
 | `most of the model's detail is lost` | Details are thinner than the hot end can show. A smaller hot end, or make them bigger. |

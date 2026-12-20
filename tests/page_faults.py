@@ -1,0 +1,38 @@
+"""Faults for the simulation page: (what a person sees, text of the page, the text with the fault, words of the problem that tests/page_checks.py must find).
+
+Each text must occur one time in scripts/simulation_page.html. If you change that line of the page, change the fault too. Do not remove it.
+"""
+FAULTS = [
+    ('the print is a mirror image', 'return times([f * h / w,', 'return times([-f * h / w,', 'side of the picture does not show'),
+    ('the print is upside down', 'p.z += (corner.z - 1.0)', 'p.z = 9.0 - p.z + (corner.z - 1.0)', 'colour that does not agree|top layer is not at the top'),
+    ('places are 10% too small', 'mix(a, b, t) * 0.01', 'mix(a, b, t) * 0.009', 'the data puts it at'),
+    ('the print is too wide', 'return times([f * h / w,', 'return times([f * h / w * 1.1,', 'same size'),
+    ('beads without a value look cold', 'unknown = v == NONE ? 1.0 : 0.0', 'unknown = 0.0', 'colour that does not agree'),
+    ('the limit colour comes too late', 'value > 1.0 ? over', 'value > 1.3 ? over', 'colour that does not agree'),
+    ('in and out of the wall are exchanged', "[...REDS, css('--middle'), ...BLUES]", "[...BLUES, css('--middle'), ...REDS].reverse().reverse()", 'colour that does not agree'),
+    ('warmer is lighter', 'dark.matches ? [...RAMP].reverse() : RAMP', '[...RAMP].reverse()', 'warmer is not darker'),
+    ('the colours of another column', "[4, 'temperature', 1, 0, 2]", "[4, 'wall', 1, 0, 2]", 'colour that does not agree'),
+    ('"Only this layer" has the values of other beads', 'offset + from * stride', "offset + (name === 'lift' ? 0 : from * stride)", 'only this layer.*colour'),
+    ('the slider is one layer off', 'moment(steps[+e.target.value + 1] - 1)', 'moment(steps[+e.target.value] - 1)', 'layer slider'),
+    ('the picture shows one bead too few', 'return [from, last + 1 - from]', 'return [from, last - from]', 'one bead of this moment'),
+    ('"Only this layer" does nothing', "$('only').checked ? steps[step] : 0", "0", 'Only this layer'),
+    ('the film does not stop', "if (playing) return stop()", "if (playing) return", 'does not stop'),
+    ('the film does not end', 'last >= n - 1 ? stop() : playing', 'playing', 'not true in|end'),
+    ('the chart shows the smallest movement', 'if (known(v) && !(v <= most)) most = v', 'if (known(v) && !(v >= most)) most = v', 'lift: the chart says'),
+    ('the chart counts beads without a value', 'if (known(col.temperature[i]))', 'if (true)', 'temperature: the chart says'),
+    ('the chart goes to another layer', '/ (r.width - 2 * PAD) * (values.length - 1)', '/ (r.width - 2 * PAD) * (values.length - 1) * .8', 'click on the chart'),
+    ('the chart has no text for the layer', "$('chartkey').textContent = Number", "$('beadout').title = Number", 'chart'),
+    ('a risk goes to another place', 'r.position[1] - H.corner[1], r.position[2]]\n', 'r.position[1], r.position[2]]\n', 'does not go to its place|mark'),
+    ('a risk goes to another layer', 'let i = lower(col.line, r.line)', 'let i = lower(col.line, r.line) / 4 | 0', 'goes to layer'),
+    ('the mark is in another place', "(q[0] / q[2] + 1) / 2 * c.clientWidth", "(q[0] / q[2] + 1) / 3 * c.clientWidth", 'mark is not in the middle'),
+    ('the list hides the risks of the fast mode', 'for (const r of parts.fast) if (r.count)', 'for (const r of parts.fast) if (0)', 'list does not have'),
+    ('the mouse finds the next bead', 'out[3] * 16777216 - 1\n}', 'out[3] * 16777216\n}', 'mouse does not show'),
+    ('the mouse turns nothing', 'cam.turn -= dx * .008', 'cam.turn -= dx * 0', 'mouse does not turn'),
+    ('a small window is not wide enough for the buttons', 'min-width: 0; display: flex; flex-wrap: wrap;', 'min-width: 0; display: flex;', 'too wide|button'),
+    ('the buttons hide the legend', '#legend { top: 52px; }', '', 'hide the legend'),
+    ('the print does not fit a narrow window', "Math.max(1.3, 1.65 * $('view').clientHeight / $('view').clientWidth)", '1.3', 'outside the picture'),
+    ('no dark colours', '@media (prefers-color-scheme: dark)', '@media (prefers-color-scheme: none)', 'no dark colours'),
+    ('a script error', 'const points = new Map()', 'const points = new Map(); setTimeout(() => nothing.here, 0)', 'errors in the browser'),
+    ('the page asks the internet', "const points = new Map()", "const points = new Map(); new Image().src = 'https://example.com/a.png'", 'asks for other files|errors in the browser'),
+    ('without 3D the page is empty', "if (!gl) throw Error('This browser", "if (!gl) document.body.textContent = ''; if (!gl) throw Error('This browser", 'stopped the test|without 3D'),
+]

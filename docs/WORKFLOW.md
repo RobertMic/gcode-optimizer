@@ -265,7 +265,7 @@ bridges and support placement in Preview before printing.
 
 ## Testing
 
-The cheap tests run here in about half a minute. They slice nothing and use the efficiency cores:
+The cheap tests run here in about five minutes. They slice nothing and use the efficiency cores:
 
 ```bash
 python3 tests/run.py --quick

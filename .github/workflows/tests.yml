@@ -200,7 +200,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [odd, algorithms, swapping, look]
+        suite: [odd, algorithms, swapping, look, page]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

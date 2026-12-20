@@ -257,6 +257,10 @@ All its results have low confidence: no print of ours has confirmed them.
 - The data are columns of small numbers (gzip, base64). A print of 167,000 beads and 377 layers gives 2.0 MB. A new layer shows in about 17 ms.
 - A bead that shares its voxel with the first layer has no temperature below it. With voxels of 0.4 mm this is all of layer 2. The page shows it as "No value".
 - When the print comes loose, the calculation stops. The plastic above has no movement, and the page says so.
+- **The first tests of the page compared only its data.** Nothing opened the page, so a page that shows nothing passed. Now Chrome opens it ([CI.md](../CI.md), "The test of the page").
+- The browser test found two faults at once: in a window of 420 px the page was too wide, and the buttons covered the legend. Both are repaired.
+- **Test the test.** We put 32 faults in copies of the page, such as mirrored colours or a layer too few. The first checks did not see two of them: a print drawn 10%
+  too small, and one bead too few. Each got a new check, which calculates the place of a point on the screen from the data.
 
 ## Test parts, step 9 (2026-12-19)
 

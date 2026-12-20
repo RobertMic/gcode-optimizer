@@ -26,7 +26,7 @@ h1 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
 h2 { font-size: 14px; margin: 0; }
 .quiet { color: var(--ink-2); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
-fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 4px; align-items: center; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 legend { float: left; margin-right: 6px; color: var(--ink-2); }
 button, select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 10px; min-height: 30px; }
 button { cursor: pointer; }
@@ -63,6 +63,7 @@ footer h2 { grid-column: 1 / -1; font-weight: 400; color: var(--ink-2); }
 input[type=range] { width: 100%; margin: 0; accent-color: var(--line); }
 output { font-variant-numeric: tabular-nums; }
 @media (max-width: 800px) {
+  #legend { top: 52px; }                       /* below the buttons */
   html, body { height: auto; }
   body { grid-template: auto 60vh auto auto / minmax(0, 1fr); }
   aside { grid-row: 4; max-height: none; }
@@ -124,7 +125,7 @@ const WORDS = {
   line_too_wide: 'Wall goes out', line_too_thin: 'Wall goes in', leak_in_open_air: 'String in open air',
 }
 const groups = []
-for (const c of parts.checks) if (c.result !== 'pass' && c.findings.length) groups.push({fail: c.result === 'fail', title: `${c.check} ${c.name}`, count: c.fails + c.baselines, note: c.result === 'fail' ? 'A hard check failed. Do not print this file.' : 'The reference print has this too.', list: c.findings})
+for (const c of parts.checks) if (c.findings.length) groups.push({fail: c.result === 'fail', title: `${c.check} ${c.name}`, count: c.fails + c.baselines, note: c.result === 'fail' ? 'A hard check failed. Do not print this file.' : 'The reference print has this too.', list: c.findings})
 const accurate = {}
 for (const r of parts.accurate) (accurate[r.risk + r.kind] ??= []).push(r)
 // The calculation stops when the print comes loose.

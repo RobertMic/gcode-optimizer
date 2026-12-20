@@ -1,7 +1,7 @@
 # What we found out
 
 **Add new entries to the right topic file in `docs/findings/`** (and update this index if you add a topic or change `To do next`): what, how you know (measured, read in Bambu's files, seen in the app), the date. Include what did not work. Correct entries that turn out wrong. No names, addresses, serial numbers or codes. Entries are from 2026-12-13 to 2026-12-18 unless dated.
-The first experiments are in README.md; the planned simulator is in docs/SIMULATOR_SPEC.md.
+The first experiments are in README.md; the specification of the simulator is docs/SIMULATOR_SPEC.md. What protects the simulator from errors: [CI.md](CI.md), "What protects what".
 
 ## To do next (2026-12-19)
 

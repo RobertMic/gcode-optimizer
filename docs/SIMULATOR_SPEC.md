@@ -364,6 +364,8 @@ An LLM can find an error in the simulator and use it to increase its score. Thes
 - **13.1** Each hard check must have a minimum of one fault file. The check must give that file a `fail` result.
 - **13.2** One change must not include an algorithm and also a check, a limit, a material file or a fault file.
 - **13.3** CI must use some models that the instructions for the LLM do not show.
+- **13.4** A prediction of the `accurate` mode must not change by more than 2% without a new record and a reason. Done: `tests/test_accurate.py`.
+- **13.5** Each check of the page must have a minimum of one copy of the page with a fault. The check must find it. Done: `tests/page_faults.py`.
 
 We made seven fault files and examined them with `gbench`, without a reference:
 
@@ -457,6 +459,7 @@ We can try algorithms after step 3.
 | 0.2 | Version 1 is the `fast` mode. New sections for plastic that moves, materials and algorithms. The AMS humidity is an input that a person can change. |
 | 0.3 | Step 6: the heat calculation exists. Section 4 has measured run times. The material files have heat data. |
 | 0.4 | Step 6 calculates the air temperature in the printer. New sections 19 and 20, and steps 11 and 12. |
+| 0.5 | New rules 13.4 and 13.5: a record of the `accurate` predictions, and faults for the page. |
 
 ## 19. Examination of a candidate on GitHub
 

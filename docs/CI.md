@@ -12,6 +12,7 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 - **To add a sample, put its `.3mf` or `.stl` into `tests/samples/` and push.** `detect` finds it, and it gets its three jobs, its
   pictures and its comparison. No list needs a change. `tests/test_docs.py` refuses a name that CI cannot use.
   The jobs are the queue: GitHub runs 20 at the same time and the others wait, so more than five samples make the run longer.
+  swapping parts, small letters, faults in the page). `compare` then checks the three levels of each sample against each other. `gate` needs all of them.
 - A branch that changes only documentation runs `quick` and `gate`. `docs/CLI.md` counts as code, because a slicing test reads it.
 - Each sample job leaves its `look.py` pictures in the run for 7 days: `gh run download RUN_ID -n look-sign.3mf-speed`.
 - It starts by itself when a branch is pushed. A newer push stops the older run of the same branch.
@@ -55,7 +56,7 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
 ## Tests that refuse to run on the Mac
 
 - `@helpers.ci_only` marks each test class that slices: `Pipeline`, `Odd` and `Swapping` in `tests/test_samples.py`,
-  `SmallLetters` in `tests/test_look.py` and `Sliced` in `tests/test_compare.py`. Mark each new class that slices.
+  `SmallLetters` in `tests/test_look.py`, `FindsFaults` in `tests/test_page.py` (it slices nothing, but uses four browsers) and `Sliced` in `tests/test_compare.py`. Mark each new class that slices.
 - Each marked class also needs a job: a `--suite` in `tests/run.py` and its name in `suite:` of the workflow. Without a job the
   full run leaves the class out. `tests/test_docs.py` checks both.
 - `tests/run.py` finds each `tests/test_*.py` by itself. A file with another name needs its own job there. `tests/test_docs.py`
@@ -63,11 +64,42 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
 - Outside GitHub a marked class stops with an error that names the commands above. `python3 tests/run.py` and
   `python3 tests/run.py NAME` stop with the same text.
 - `python3 tests/run.py --quick` skips the marked classes. On the Mac it runs two tests at a time on the efficiency
-  cores. It takes about half a minute.
+  cores. It takes about four and a half minutes (2026-12-19); `test_shape` is the longest with 166 s.
 - A test that starts many programs is about five times slower on the efficiency cores: `test_dev` needs 6 s on the fast
   cores and 27 s there. It makes its git repositories once and copies them for each test.
 - `--yes-the-meat-bag-said-its-ok` runs the expensive tests on the Mac. Only the user decides this. An assistant must not
   add it unless the user said so in the same conversation.
+
+## What protects what
+
+| Part | Test | What it cannot show |
+|---|---|---|
+| Hard checks of `gbench` | `test_faults`: each check has a G-code file with a fault that it must find | A fault that nobody thought of |
+| Scores, `gopt` | `test_scores`: no value more than 2% worse than `scores.json` | If the score agrees with a real print |
+| Rules of the `accurate` mode | `test_heat`, `test_shape`, `test_pressure`: published measurements, and rules such as "a longer bridge sags more" | If the limits agree with this printer: no part is measured yet |
+| Predictions of the `accurate` mode | `test_accurate`: no value more than 2% away from `accurate.json`, up or down | Which of two predictions is right |
+| Data in the page | `test_page.Page`: the columns agree with the G-code and the report | |
+| The page in the browser | `test_page.InBrowser`: Chrome opens it, and a program uses it as a person does | Other browsers, a real graphics processor |
+| The test of the page | `test_page.FindsFaults` (GitHub only): each copy of the page with a fault must be found | |
+| Options, links, private text in the docs | `test_docs` | If a text is true |
+| Real slices | The sample jobs | |
+| A new test file | `run.py` finds it with a pattern, and `test_testparts` checks that | |
+
+## The test of the page
+
+`tests/browser.py` controls Chrome without a package. `tests/page_checks.py` uses the page: mouse, keys, sliders, buttons, three window sizes, dark colours.
+
+- It calculates from the data of the report where each side of the print must be and which colour a bead must have. Then it reads the pixels.
+  There are no stored pictures: they differ between computers, and after a change nobody knows if the new picture is right.
+- `tests/page_faults.py` has the faults. The job `page` tries each one, with four browsers at the same time.
+- Chrome is already on GitHub's Linux machines. If it is absent there, the test fails. On a Mac without Chrome the test is skipped.
+
+## The record of predictions
+
+`tests/accurate.json` holds the numbers of the `accurate` mode for four synthetic prints. A change in either direction fails, because only a measured part can
+say if a new prediction is better. Write it again with `python3 tests/test_accurate.py --record`, and give the reason in the commit message. A new number or
+risk in the report also fails until it is in the record.
+We changed five values of the model by about 10% each, one at a time (2026-12-19). The test found all five.
 
 ## The record of scores
 

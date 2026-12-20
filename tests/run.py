@@ -3,7 +3,7 @@
 usage: python3 tests/run.py --quick          the cheap tests: nothing is sliced, two at a time, at low priority
        python3 tests/run.py                  everything; on GitHub only (docs/CI.md)
        python3 tests/run.py NAME             only the sample prints whose name contains NAME; on GitHub only
-       python3 tests/run.py --suite SUITE    only one GitHub suite: odd, algorithms, swapping, look, sample:NAME, sample:NAME:LEVEL
+       python3 tests/run.py --suite SUITE    only one GitHub suite: odd, algorithms, swapping, look, page, sample:NAME, sample:NAME:LEVEL
                                              (quality, speed or strength), or compared (the levels, from RESULTS_DIR)
 
 Outside GitHub the last three are refused. --yes-the-meat-bag-said-its-ok runs them here anyway. They use all processor
@@ -52,7 +52,7 @@ def main():
         suite = args[0].split('=', 1)[1]
     elif len(args) > 1 or (args and args[0].startswith('-') and args[0] != '--quick'):
         print(__doc__); return 2
-    if suite is not None and suite not in ('odd', 'algorithms', 'swapping', 'look', 'compared') and not (suite.startswith('sample:') and len(suite) > len('sample:')):
+    if suite is not None and suite not in ('odd', 'algorithms', 'swapping', 'look', 'page', 'compared') and not (suite.startswith('sample:') and len(suite) > len('sample:')):
         print(f'unknown suite "{suite}"\n{__doc__}'); return 2
     arg = '' if suite is not None else (args[0] if args else '')
     github = bool(os.environ.get('GITHUB_ACTIONS'))
@@ -68,6 +68,8 @@ def main():
             jobs.append(('algorithms on a project', *py('test_compare.Sliced')))
         elif suite == 'swapping':
             jobs.append(('swapping parts', *py('test_samples.Swapping')))
+        elif suite == 'page':
+            jobs.append(('faults in the page', *py('test_page.FindsFaults')))
         elif suite == 'compared':
             if not os.environ.get('RESULTS_DIR'):
                 print('compared needs RESULTS_DIR'); return 2

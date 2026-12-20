@@ -9,7 +9,8 @@ description: Change, fix, extend or test the gcode-optimizer project itself (its
 
 1. Read `AGENTS.md` and `docs/FINDINGS.md`. Its "To do next" is where the last session stopped.
 2. Make your own worktree and branch, as the next section says. Do this before the first edit.
-   `docs/SIMULATOR_SPEC.md` specifies the simulator in `gbench`. Version 1 and step 6 (heat) of the `accurate` mode exist.
+   `docs/SIMULATOR_SPEC.md` specifies the simulator in `gbench`. Version 1 (`fast`) and steps 6 to 10 of the `accurate` mode exist.
+   `docs/FINDINGS.md` says which steps are open, `docs/findings/simulator.md` why it is made this way.
    One change must not include an algorithm and also a check, a limit, a material file or a fault file (13.2).
 3. For more than a few small edits, split the work as `.agents/skills/delegate-work/SKILL.md` describes.
 
@@ -74,7 +75,7 @@ the keychain commands drift from `printer.py`, or something private lands in the
 ./dev test
 ```
 
-This runs the cheap tests in about half a minute and slices nothing. **Everything that slices runs on GitHub only**, because it makes
+This runs the cheap tests in about five minutes and slices nothing. **Everything that slices runs on GitHub only**, because it makes
 the user's Mac slow. Commit, then push and wait in the background (docs/CI.md):
 
 ```bash
@@ -91,6 +92,21 @@ For a long or heavy computation that is not a test, do not use the Mac: `./dev j
 The repository is public: read each new file and each diff before you push, and never commit anything from `projects/`.
 
 After changing Rust, build first: `./dev setup`. If the code needs a new dependency, add its installation to `setup()` in `dev`.
+### After a change in the simulator
+
+`docs/CI.md`, "What protects what", lists the test for each part. The rules:
+
+- **Numbers of the `accurate` mode.** `tests/test_accurate.py` fails if a prediction changes by more than 2%, up or down. If you wanted the change, run
+  `python3 tests/test_accurate.py --record`, read the diff of `tests/accurate.json`, and give the reason in the commit message. Then calculate the table in
+  `docs/TEST_PARTS.md` again. Do not write the record again only to make the test pass.
+- **A new effect or risk.** Add a print that has it to `PRINTS` in `tests/test_accurate.py`, and its name to `test_the_record_has_each_effect`.
+- **The page** (`scripts/simulation_page.html`). `tests/test_page.py` opens it in Chrome and uses it as a person does. For each new thing that a person sees:
+  1. Add a check to `tests/page_checks.py`. Compare the page with the data of the report, not with a stored picture.
+  2. Add a fault to `tests/page_faults.py`: the text to replace, and the words of the check that must find it. A check without a fault proves nothing.
+  3. Try it here: `python3 tests/test_page.py --faults 'WORDS'`. GitHub tries all faults.
+  4. Make a page and look at it: `python3 scripts/simulate.py FILE --here --voxel 0.4 --page OUT.html`. Look at a narrow window and at dark colours too.
+
+After changing Rust, build first: `./dev setup`.
 After changing the time model: `python3 scripts/calibrate.py runs/n04 runs/polysonic`.
 When `tests/test_scores.py` fails, a score became worse. Find the cause first. Write the record again only if the change is correct (docs/CI.md).
 

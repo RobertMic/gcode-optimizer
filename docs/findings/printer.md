@@ -24,6 +24,9 @@ Back to [FINDINGS.md](../FINDINGS.md).
   There is no reading from a print yet.
 - 2026-12-20. The printer's menu has no PolySonic. The slot then stays on its old setting (here PolyLite, clear), and `printer.loaded` believes that
   before `[loaded]` in config.toml. `--use A4=polysonic-white` puts the right spool in place (tested with `swapped_in`; not yet in a full
-  slice). It is necessary for each print. This is correct: `[loaded]` counts only for a slot
-  that the printer reports as unknown ([the user's rules](../FINDINGS.md)).
+  slice). It is necessary for each print. To change: without a Bambu tag the printer's
+  claim does not count, and config.toml says what the spool is ([the user's rules](../FINDINGS.md)).
+- 2026-12-20. How to see a Bambu tag, read from the printer with three Bambu spools and PolySonic in A4: `tag_uid` and `tray_uuid` are all zeros only for A4,
+  and its `remain` is -1. Do not use `tray_is_bbl_bits`: it was `f` (all four slots), also for A4. `tray_exist_bits` was `f` with four spools in. It probably
+  shows which slots are empty, but no empty slot was tested.
 - 2026-12-20. A Silk Gold spool with an RFID tag reports #FFC600. The inventory has #E5B03D, so the tool did not recognise it: `--use A1=silk-gold`.

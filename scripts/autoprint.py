@@ -1066,7 +1066,7 @@ def run(a, cfg, loaded=None):
                     f.write(z.read(f'Metadata/plate_{a.plate}.png'))
         enough_left(dst, a.plate, {i + 1: s for i, s in slot_of.items() if s['slot'] and i + 1 not in mapping}, warn)
         c = read_cfg(proj)
-        own = plan and region_report(rack, base.point.nozzle, r, warn)
+        own_settings = plan and region_report(rack, base.point.nozzle, r, warn)
         support = overhangs.report(scan, a.supports, c, r['report']['roles'], warn, r['gcode'])
         wet, risks = simulated(r['gcode'], work, tip_for(base.point.nozzle), bench.humidity, {i + 1: s for i, s in slot_of.items() if i + 1 not in mapping}, warn)
         regions = detail_report(base, bench.ref_nozzle, scan, warn, c)
@@ -1077,7 +1077,7 @@ def run(a, cfg, loaded=None):
             'print_file': os.path.abspath(dst), 'question': question, 'setup': now.get('setup'), 'other_hotends': others, 'before_printing': todo,
             'project_file': os.path.abspath(os.path.join(out, name + '_project.3mf')),
             'sliders': sliders, 'colour_matching': matching, 'wrong_colours': wrong, 'estimated_seconds': r['seconds'], 'with_heating_seconds': r['seconds_with_heating'], 'estimated': hm(r['seconds']), 'with_heating': hm(r['seconds_with_heating']),
-            'regions': own, 'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
+            'regions': own_settings, 'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
             'brim_type': c.get('brim_type'), 'brim_width': c.get('brim_width'),
             'stock': hm(bench.base[stock_n]['total_s']), 'stock_means': f'{"the project" if stock_n == job.own else "Bambu"}\'s own settings on the {stock_n:g} mm hot end and the same filaments',
             'saved_percent': round(100 * (1 - r['seconds'] / bench.base[stock_n]['total_s']), 1),

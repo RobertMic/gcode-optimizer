@@ -36,6 +36,15 @@ repository; B does not change that. Sources: [limits](https://docs.github.com/en
 - `anonymize.py` on 12 local models: none refused, and all that our reader can read kept their shape. Nothing of them was sent.
 - Two slices of one model differ a little: see [Bambu Studio](bambu-studio.md).
 
+`./dev examine` uses this path for one version of a model (2026-12-20, both with exit code 0):
+
+| Job | Time of the computation | Result |
+|---|---|---|
+| `sign.3mf`, `--private`, without `--accurate` | 30 s | The report came back decrypted. All hard checks good |
+| `cup.stl`, public, `--accurate` | 210 s | All hard checks good; risks R2 and R8 |
+
+Before this, two jobs stopped on the Mac, because `./dev job` refuses a commit that fails `tests/test_docs.py`. `./dev … | tail` hid that: the exit code was that of `tail`.
+
 ## Why it is made like this
 
 - `gh workflow run FILE --ref BRANCH` uses the version and the inputs of BRANCH, but `main` must have a file with that name. To try a new

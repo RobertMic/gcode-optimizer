@@ -3,18 +3,17 @@
 **Add new entries to the right topic file in `docs/findings/`** (and update this index if you add a topic or change `To do next`): what, how you know (measured, read in Bambu's files, seen in the app), the date. Include what did not work. Correct entries that turn out wrong. No names, addresses, serial numbers or codes. Entries are from 2026-12-13 to 2026-12-18 unless dated.
 The first experiments are in README.md; the specification of the simulator is docs/SIMULATOR_SPEC.md. What protects the simulator from errors: [CI.md](CI.md), "What protects what".
 
-## To do next (2026-12-19)
+## To do next (2026-12-20)
 
 - Different settings for parts of a model: [REGIONS_SPEC.md](REGIONS_SPEC.md) has the agreed plan. Section 10 shows the stages and what is built.
   Stage 1 (the lock) is in `main` and looked at in the G-code. It needs one real test: print a part with `--lock`, and compare the fit.
 - Simulator: version 1 is complete (steps 1 to 5 of the spec). Not done yet:
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.
-  - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done, and the page (step 10).
+  - **The `accurate` mode is a first iteration. Experiments on the printer must prove it or correct it.** All steps of the spec are done except step 9.
+    Until then its limits are estimates: use it to compare versions of a model, not as a proof that a part is good.
     Step 9: the parts and the predictions are ready in [TEST_PARTS.md](TEST_PARTS.md), but only the user can print them. The user will not print ABS for a while (2026-12-20), and PLA waits
-    for a new plate. So do not wait for step 9: go on with steps 11 and 12, and call the limits estimates until a part is measured.
-    Put the measurements in its table, then correct the limits. Steps 11 and 12 of the spec are not started.
-    Step 11 sends a candidate model to CI. Step 12 puts the values of the printer in one place.
+    for a new plate. Put the measurements in its table, then correct the limits.
   - Do not change a limit (`LIFT`, the soft layer, the sag) without a measurement of a test part.
   - The lift of thin cards still changes with the size of the blocks ([Simulator](findings/simulator.md)). Find a better block for thin parts.
   - The chamber model agrees with one ABS print without the chamber fan. Compare a PLA print with the chamber fan and a print of more than two hours, and measure the room.

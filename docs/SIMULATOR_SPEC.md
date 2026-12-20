@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.4, draft, 2026-12-19. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 (movement of the plastic) and 8 (pressure in the nozzle) are done, but no real print has confirmed their limits. Step 10 (the page, `simulate.py --page`) is done. The parts of step 9 are ready ([TEST_PARTS.md](TEST_PARTS.md)), but they are not printed. Steps 11 and 12 are not started. Results: [FINDINGS.md](FINDINGS.md).
+Version 0.5, draft, 2026-12-20. **The `accurate` mode is a first iteration. No measurement of a printed part has confirmed its limits: experiments on the printer (step 9) must do that.** Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 (movement of the plastic) and 8 (pressure in the nozzle) are done, but no real print has confirmed their limits. Step 10 (the page, `simulate.py --page`) is done. The parts of step 9 are ready ([TEST_PARTS.md](TEST_PARTS.md)), but they are not printed. Step 11 (`./dev examine`) and step 12 (`printers/`, `scripts/environment.py`) are done. Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -494,7 +494,7 @@ Example: `./dev examine projects/part.3mf --accurate --ref runs/jobs/20261220-16
 
 ## 20. Printer data
 
-This section is for step 12. It does not exist yet.
+This section is for step 12. It is done (2026-12-20): `printers/x1c.json`, read by `scripts/printers.py` and `verifier/src/printers.rs`.
 
 The printer is the Bambu Lab X1 Carbon. If a calculation needs a value of the printer, use the value of the X1C.
 The user can get a different printer later. Thus the values must not be in many places in the code.
@@ -510,6 +510,6 @@ The user can get a different printer later. Thus the values must not be in many 
   number of cores, and the GitHub repository. Each value must have one place, a default and a way to change it.
 - **20.7** The results for the X1C must not change. The tests must show this.
 
-Places that we know (a first search, 2026-12-19): the profile names in `scripts/autoprint.py`, `filaments.py` and `polysonic.py`; the limits
-500 mm/s and 20,000 mm/s² in `tradeoff.py`; the print volume in `verifier/src/config.rs`; the heating rates in `planner.rs`; the enclosure
-`X1C` in `heat.rs`. `BAMBU_STUDIO` and `BAMBU_RESOURCES` already change the paths of Bambu Studio.
+The stricter value applies (20.5) also for clearances and layer heights: for some of them the larger value is the stricter one. Each difference
+is in `warnings` of the report. What differs from one computer to the next is in `scripts/environment.py`
+([CLI.md](CLI.md), "Environment variables"). The result of the examination: [findings/simulator.md](findings/simulator.md).

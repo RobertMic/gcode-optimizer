@@ -241,10 +241,21 @@ All its results have low confidence: no print of ours has confirmed them.
   `config.toml` knows "Supertack Plate", the first version with a plate of 45 and 70 °C. Our model would use the bond of polyimide at 40 °C (0.9 MPa) for it,
   which is probably too low.
 
-## Values of the X1C in the code, for step 12 (2026-12-19)
+## Printer data and environment, step 12 (2026-12-20)
 
-- Python: `scripts/autoprint.py`, `bambu.py`, `config.py`, `filaments.py`, `overhangs.py`, `polysonic.py`, `purge.py`, `represet.py`, `tradeoff.py`.
-- Rust: `verifier/src/config.rs`, `planner.rs`, `heat.rs` (chamber), `checks.rs` (rule for the rods, 33 mm), `bin/gopt.rs` (nozzle height 4.2 mm).
+- The values of the X1C were in 9 Python scripts and 5 Rust files. Now they are in `printers/x1c.json`, each group with its source. `gbench` and `gopt` have the
+  file inside the program, so the cache keys in the workflows include `printers/` (and `materials/`, which they did not).
+- Nothing changed for the X1C. 21 prints gave the same report of `gbench`, 3 the same `accurate` report, and 5 the same G-code from `gopt`, before and after the change
+  (`gopt` refused the other 16, before and after).
+- `tests/test_printers.py` compares the file with the profiles of Bambu Studio for each hot end, and it does a part of the work with a pretend printer that exists only in the test.
+- The settings in a G-code file can make a limit stricter, never looser. Before this, a profile with 900 mm/s would have moved the limit of the check to 900 mm/s.
+- What differs from one computer to the next is in `scripts/environment.py`: 7 environment variables.
+- These places keep a fixed value, on purpose:
+  - `compare.py` slices 1 or 3 at a time, because Bambu Studio uses all cores and the times must be reliable.
+  - `./dev` takes the GitHub repository from the Git remote.
+  - `polysonic.py` and `calibrate.py` are experiments with the X1C. Their numbers are of that printer.
+  - `purge.py` uses set 0 of the purge volumes of Bambu Studio, the one for a printer with one nozzle like the X1C. Examine it before you add another printer.
+- Not tested: a second real printer. Its G-code can have other commands at the start and at a change of filament, and `machine.rs` knows only those of the X1C.
 
 ## Page that shows the simulation, step 10 (2026-12-19)
 

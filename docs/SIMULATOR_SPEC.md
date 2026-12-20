@@ -103,7 +103,7 @@ Voxels of 0.4 mm make the calculation 32 times faster. Voxels of 0.1 mm make it 
 
 These checks give a `fail` result. The two modes do all of them. No option can turn them off.
 
-| No. | The check finds | Limit | Today |
+| No. | The check finds | Limit | Before version 1 |
 |---|---|---|---|
 | C1 | The nozzle touches plastic | 0.02 mm | Print moves only |
 | C2 | The toolhead touches plastic | 68 mm radius, from 3.2 mm above the nozzle tip | Print moves only |

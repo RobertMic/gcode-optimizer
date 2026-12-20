@@ -5,6 +5,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 
 ## To do next (2026-12-19)
 
+- Different settings for parts of a model: [REGIONS_SPEC.md](REGIONS_SPEC.md) has the agreed plan. Section 10 shows the stages and what is built.
 - Simulator: version 1 is complete (steps 1 to 5 of the spec). Not done yet:
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.
@@ -28,6 +29,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 - [Choosing](findings/choosing.md) — Colour rules, spool selection, and score ranking.
 - [Preparing functional parts](findings/functional-parts.md) — Support scans, solid presets, and detail checks.
 - [Designing models](findings/designing-models.md) — Scripts in build123d, checks, and other CAD tools.
+- [Joints](findings/joints.md) — Strength of joints between two parts of one print, from published studies.
 - [Limits](findings/limits.md) — Machine speeds, flow limits, and nozzle rules.
 - [Printer](findings/printer.md) — Local network hints, MQTT status, and keychain access.
 - [Private data](findings/private-data.md) — Git-ignored folders, sample redaction, and keychain storage.

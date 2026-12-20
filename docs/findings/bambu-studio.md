@@ -98,3 +98,8 @@ From Bambu's source code, and from slices with version 02.08.02.61.
 - **A shape that ends just inside a surface makes a bad strip.** Found in a picture of a layer: a box was 0.75 mm too narrow for a pin. The sides of the pin got their own
   thin walls with the fast settings, and all numbers of the region still looked right. `shapes.missed` now finds this before slicing, and the report warns.
   It looks at the sides only, not above and below the shape.
+- **Look at a sliced part with shapes** (2026-12-20, the same private ABS part with lying pins; not printed): a box with the lock around each pin, a box with strength 100
+  in the base, a range with quality at the top, the rest for speed. 1h42m. The same lock over the full width took 1h49m, the print that the lock came from 2h46m.
+  `measure.py`: depth and full width of the pins are within 0.01 mm of that print, and so are the distances. Between two heights, the round sides differ by up to 0.04 mm,
+  because the layers do not start at the same Z. The pictures show each region in its place.
+  Limit: all layers at the height of the pins are 0.12 mm over the full width, so most of the time saved is outside these heights.

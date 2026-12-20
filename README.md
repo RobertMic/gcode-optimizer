@@ -203,6 +203,7 @@ scripts/
   algorithms.py  the algorithms that can make a print faster, each with a name and a version
   compare.py     which of them help a print: each alone, then together; writes a record
   simulate.py    the accurate mode of the simulator: how warm the plastic stays, how it moves, pressure in the nozzle; estimate, time limit, record of run times
+  testparts.py   write the small parts whose print shows if the simulator's risk checks are right (docs/TEST_PARTS.md)
   sweep.py, polysonic.py, calibrate.py   used for the experiments above
 cad/             makes new models; the only part with Python packages (build123d, installed by uv)
   design.py      runs a model script, checks its geometry, draws it, writes a 3MF

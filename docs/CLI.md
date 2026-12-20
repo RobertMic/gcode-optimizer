@@ -323,6 +323,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `scripts/represet.py PROJECT.3mf MACHINE PROCESS FILAMENT` | Prints the overrides that move a project to other presets |
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |
 | `scripts/compare.py PRINT ... [--only NAMES] [--skip NAMES] [--want …] [--plate N] [--record FILE] [--list]` | Finds which algorithms make a print better: each alone, then the good ones together, all with the hard checks. PRINT is a project (it is sliced, without a prime tower) or sliced G-code (nothing is sliced; only the G-code algorithms). `--list` shows the algorithms. Adds each result to `runs/algorithms.jsonl`. Exit 0 all compared, 2 one print could not be |
+| `scripts/testparts.py [--out DIR] [--only NAME]` | Writes the test parts for the risk checks as STL: see [TEST_PARTS.md](TEST_PARTS.md) |
 | `scripts/simulate.py FILE [--estimate] [--here]` | The `accurate` mode: refer to the section above |
 | `scripts/calibrate.py DIR ...` | `gbench` against Bambu's times. `scripts/polysonic.py` writes the PolySonic presets |
 | `scripts/bambu_hook.py FILE.gcode` | Reorders in place; Bambu Studio calls it (docs/WORKFLOW.md) |

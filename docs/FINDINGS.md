@@ -32,6 +32,18 @@ The first experiments are in README.md; the specification of the simulator is do
   `filament_max_volumetric_speed` / bead area (layer height and line width), for the slowest filament that prints. Then:
   report the real speeds, do not slice candidates that differ only above the limit, and calculate the `finish` part of
   `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
+- One entry point for slicing (the user agreed on 2026-12-20, to do later). `autoprint.py` is that entry point: the caller gives a model and
+  the priorities, and must not need to know about Bambu's slicer, the search or `gopt`. In one session the LLM still had to do
+  these by hand. Do them in this order:
+  1. Spools: let `[loaded]` in config.toml win for a slot without an RFID tag (`remain` is -1), because the printer does not know each brand
+     ([printer](findings/printer.md)). Find spools with a special look by colour: gray gave olive ABS, not the gray Sparkle
+     ([choosing](findings/choosing.md)).
+  2. Copies: an option such as `--copies 4`, or one copy for each colour. Now it needs a second model script.
+  3. Plate: when the filament may not go on the loaded plate, stop with a clear warning that names the plate to put on. The LLM must tell the user,
+     who changes it by hand. Now the slicer fails with "Engineering Plate does not support filament 1". Never change the plate
+     silently. Do not store damaged areas of a plate in config.toml: the user does not want it, because damage is not common.
+  4. Opening: `--open` reports which Bambu Studio process and window title has the file ([Bambu Studio](findings/bambu-studio.md)).
+  5. Name: a clearer command, such as `./slice`. Describe `gopt` in the docs as an internal step: it only reorders the colours of finished G-code.
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.

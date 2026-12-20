@@ -1,7 +1,7 @@
 """A real browser for the tests of the simulation page: Chrome without a window and with an empty profile. No package is necessary.
 
 Commands go through a pipe (Chrome DevTools Protocol), so the test needs no port and no change to the page."""
-import json, os, select, shutil, subprocess, tempfile, time
+import fcntl, json, os, select, shutil, subprocess, tempfile, time
 
 PLACES = ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 CHROME = next((p for p in map(shutil.which, PLACES) if p), None)
@@ -19,11 +19,14 @@ class Browser:
 
     def __enter__(self):
         self.home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        to_read, self.out = os.pipe()
-        self.inp, to_write = os.pipe()
-        # Chrome reads commands from 3 and writes answers to 4. The shell puts the pipes there.
+        low_read, self.out = os.pipe()
+        self.inp, low_write = os.pipe()
+        # Chrome reads commands from 3 and writes answers to 4. The shell puts the pipes there. High numbers: else one pipe can have
+        # the number 3 already, and the shell closes it. This occurs when several browsers start at the same time.
+        to_read, to_write = (fcntl.fcntl(n, fcntl.F_DUPFD_CLOEXEC, 20) for n in (low_read, low_write))
+        os.close(low_read); os.close(low_write)
         args = [CHROME, *OPTIONS, f'--user-data-dir={self.home.name}', 'about:blank']
-        self.chrome = subprocess.Popen(['/bin/bash', '-c', f'exec 8<&{to_read} 9>&{to_write}; exec 3<&8 4>&9 8<&- 9>&-; exec "$@"', 'chrome', *args],
+        self.chrome = subprocess.Popen(['/bin/bash', '-c', f'exec "$@" 3<&{to_read} 4>&{to_write}', 'chrome', *args],
                                        pass_fds=(to_read, to_write), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(to_read); os.close(to_write)
         try:

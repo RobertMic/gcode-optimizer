@@ -92,6 +92,7 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
 - It calculates from the data of the report where each side of the print must be and which colour a bead must have. Then it reads the pixels.
   There are no stored pictures: they differ between computers, and after a change nobody knows if the new picture is right.
 - `tests/page_faults.py` has the faults. The job `page` tries each one, with four browsers at the same time.
+- Several browsers started at the same time stopped at first: the shell closed a pipe that already had the number 8. `browser.py` uses high numbers now.
 - Chrome is already on GitHub's Linux machines. If it is absent there, the test fails. On a Mac without Chrome the test is skipped.
 
 ## The record of predictions

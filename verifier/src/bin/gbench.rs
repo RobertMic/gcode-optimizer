@@ -16,6 +16,7 @@
 //!   --tip MM          nozzle flat-tip radius for collisions (default 0.4)
 //!   --png FILE        top view coloured by filament
 //!   --json FILE       write the full report as JSON
+//!   --view FILE       with --accurate: write the beads and their results for the page of simulate.py
 //!   --brief           one line per file
 //!   --rh [N=]VALUE    humidity where filament N was stored: dry, normal, wet or 0 to 100 (%); no N = all filaments
 //!   --ams-rh [N=]VALUE  the same, as measured by the AMS; --rh goes before it
@@ -51,6 +52,7 @@ struct Args {
     tip: f64,
     png: Option<PathBuf>,
     json: Option<PathBuf>,
+    view: Option<PathBuf>,
     brief: bool,
     m73: Option<PathBuf>,
     materials: MaterialOptions,
@@ -80,6 +82,7 @@ fn parse_args() -> Result<Args, String> {
         tip: 0.4,
         png: None,
         json: None,
+        view: None,
         brief: false,
         m73: None,
         materials: MaterialOptions::default(),
@@ -136,6 +139,7 @@ fn parse_args() -> Result<Args, String> {
             "--tip" => a.tip = val("--tip")?.parse().map_err(|_| "bad --tip")?,
             "--png" => a.png = Some(val("--png")?.into()),
             "--json" => a.json = Some(val("--json")?.into()),
+            "--view" => a.view = Some(val("--view")?.into()),
             "--brief" => a.brief = true,
             "--m73" => a.m73 = Some(val("--m73")?.into()),
             "--estimate" => a.estimate = true,
@@ -178,6 +182,9 @@ fn parse_args() -> Result<Args, String> {
     a.file = file.ok_or("no input file")?;
     if a.accurate && !in_ci() && !a.here {
         return Err("the accurate mode runs in CI. To run it on this computer, a person must ask for it: --here".into());
+    }
+    if a.view.is_some() && !a.accurate {
+        return Err("--view needs --accurate".into());
     }
     if a.reference.is_some() || a.save_grid.is_some() {
         a.raster = true;
@@ -508,12 +515,19 @@ fn heat_part(a: &Args, cand: &Analysis, lim: &Limits, materials: &[Material], fa
     }
     // The run time is not in the report: the same print must always give the same report.
     eprintln!("run time {seconds:.2} s, {cores} cores, work {:.0} million voxels", h.work / 1e6);
-    out["shape"] = serde_json::json!(shape_part(a, cand, lim, materials, facts, text, &h, &plan.expect("a plan"), began)?);
+    let shape = shape_part(a, cand, lim, materials, facts, text, &h, &plan.expect("a plan"), began)?;
+    out["shape"] = serde_json::json!(shape);
     out["pressure"] = serde_json::Value::Null;
+    let mut pressure = None;
     if !a.without.iter().any(|w| w == verifier::pressure::STEP) {
         let p = verifier::pressure::pressure(text, prog, timing, lim, materials, facts);
         print_pressure(&p);
         out["pressure"] = serde_json::json!(p);
+        pressure = Some(p);
+    }
+    if let Some(path) = &a.view {
+        let data = verifier::view::view(text, prog, timing, &h, shape.as_ref(), pressure.as_ref())?;
+        std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(("heat", serde_json::json!(h)))
 }

@@ -313,10 +313,14 @@ def choose(wanted, spools, types=None, share=None, flow=None, firm=False, drawn=
     return {'pick': pick, 'kind': k, 'colour_cost': cc, 'kind_cost': kc, 'notes': remarks(wanted, pick, asked, drawn)}
 
 
-def remarks(wanted, pick, asked=(), drawn=None):
-    """What a person should know about printing the wanted colours with these spools. One line per spool and problem."""
+def remarks(wanted, pick, asked=(), drawn=None, firm=False, why=()):
+    """What a person should know about printing the wanted colours with these spools. One line per spool and problem.
+    `firm`: the user asked for this kind of plastic; `why`: the reasons why a loaded spool of that kind cannot be used."""
     notes, k = [], kind(pick[0]['type'])
-    if asked and k not in asked:
+    if asked and k not in asked and firm:
+        want = '/'.join(sorted(asked))
+        notes.append(f"WRONG MATERIAL: {want} was asked for, but this file is for {k}. " + ('; '.join(why) or f'No loaded {want} can be used') + '. Do not print it with another plastic')
+    elif asked and k not in asked:
         notes.append(f"the model was made for {'/'.join(sorted(asked))} but will be printed in {k}; it may behave differently")
     listed = lambda w: w[0] if len(w) == 1 else f"{', '.join(w[:-1])} and {w[-1]}"
     drawn = drawn or wanted

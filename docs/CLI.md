@@ -21,7 +21,7 @@ The default output stays in `prints/<model>/`.
 | `--use hotend=0.4,A4=ID,plate="NAME"` | Prepare as if swapped (the user agreed) |
 | `--colours match` / `any` / `white,black` | Whether colours matter, or which: see below. Also spelled `--colors` |
 | `--decline all` | Suggest no swap; or `hotend`, `plate`, `filament`, a slot, a filament id, a size |
-| `--material TPU` | It must be this kind of plastic |
+| `--material TPU` | Print in this kind of plastic. If the loaded hot end or plate does not permit it, the file is for what is loaded, and the report says `WRONG MATERIAL` and why |
 | `--filaments printer` / `project` | What is loaded (default), or the project's own |
 | `--filament "NAME"` | One preset for everything |
 | `--humidity wet` / `A4=60` | Humidity (%) of the air where the spools were: 0 to 100, `dry` (10), `normal` (50) or `wet` (90), for all or per slot. Default: what the AMS measured in %. An AMS that sends only a level from 1 to 5 gives 50% and a warning |
@@ -218,6 +218,7 @@ that are fast enough. The estimate is for the heat only: the movement usually ad
 | `--plate N` | The plate of a .3mf file |
 | `--ref FILE`, `--rh`, `--effect` | As for `gbench` |
 | `--json FILE` | Writes the full report |
+| `--page FILE.html` | Writes one HTML file that shows the simulation to a person: refer to "The page" below |
 
 Exit: 0 done, 1 a hard check failed, 2 it could not start or it stopped at the limit. Each real run time goes to
 `runs/simulator/times.jsonl` and makes the next estimates better. Never run a private model in the public CI: use `--here`.
@@ -258,6 +259,20 @@ Nobody knows the real error, so it shows where to look, not that there is a defe
 | `most_out_mm`, `most_in_mm` | How far the surface of a wall moves at most |
 | `leak_mm3` | Plastic that comes out in open air between visible walls. 0 if the effect `stringing` is off |
 | `risks`, `count` | R2 `line_too_wide` (a blob), `line_too_thin`; R1 `leak_in_open_air` (thickness of the string). `in_fast`: the `fast` mode gives R1 there too |
+
+#### The page
+
+`python3 scripts/simulate.py FILE --here --page prints/NAME/simulation.html` writes one file. Open it in a browser. It needs no server, no
+internet and no installation. It shows:
+
+- The print in 3D, in four colour modes: temperature, movement (true size, or 10 or 50 times), uneven walls, and filament.
+- A slider for the layer, a slider for the moment in the layer, and Play.
+- The list of checks and risks. A button goes to the place of each risk.
+- A chart of the largest value in each layer, with the limit.
+
+**The page contains the form of the model.** Keep the page of a private model in `prints/`, and do not send it to a public place.
+
+`gbench --accurate --view FILE` writes the data of the page: one line of JSON, then one block of binary data for each column.
 
 ## “No route to host” on macOS
 

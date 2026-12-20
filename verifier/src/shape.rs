@@ -38,7 +38,7 @@ const ABOVE: usize = 12;
 const SPOTS: usize = 3;
 const FEW: u32 = 10;
 /// Limits for a risk (mm). Estimates. Plate: the height that a person can see. Curl: part of the layer height.
-const LIFT: f64 = 0.1;
+pub(crate) const LIFT: f64 = 0.1;
 const CURL: f64 = 0.5;
 const SAG: f64 = 0.5;
 /// When more than this part of the area on the plate is loose, the print is lost: the calculation stops there.
@@ -71,18 +71,18 @@ pub fn at(points: &[[f64; 2]], t: f64) -> f64 {
     }
 }
 
-fn beads(prog: &Program) -> impl Iterator<Item = (usize, &Move)> {
+pub(crate) fn beads(prog: &Program) -> impl Iterator<Item = (usize, &Move)> {
     prog.events.iter().enumerate().filter_map(|(i, e)| match e {
         Event::Move(m) if m.kind == MoveKind::Extrude && m.section == Section::Print && m.de > 0.0 => Some((i, m)),
         _ => None,
     })
 }
 
-fn height(m: &Move) -> f64 {
+pub(crate) fn height(m: &Move) -> f64 {
     if m.layer_height > 0.0 { m.layer_height } else { 0.2 }
 }
 
-fn width(m: &Move) -> f64 {
+pub(crate) fn width(m: &Move) -> f64 {
     if m.width > 0.0 { m.width } else { 0.42 }
 }
 
@@ -115,7 +115,18 @@ pub struct Plan {
 
 impl Plan {
     pub fn new(prog: &Program, lim: &Limits) -> Result<Plan, String> {
-        let bbox = BBox::of_print(prog, 1.0).ok_or("the file has no beads")?;
+        // The blocks must end where the plastic ends: the lift at a corner outside the part is too large.
+        let none = BBox { x0: f64::MAX, y0: f64::MAX, x1: f64::MIN, y1: f64::MIN };
+        let bbox = beads(prog).fold(none, |b, (_, m)| {
+            let w = 0.5 * width(m);
+            BBox {
+                x0: b.x0.min(m.from[0].min(m.to[0]) - w), y0: b.y0.min(m.from[1].min(m.to[1]) - w),
+                x1: b.x1.max(m.from[0].max(m.to[0]) + w), y1: b.y1.max(m.from[1].max(m.to[1]) + w),
+            }
+        });
+        if bbox.x1 <= bbox.x0 {
+            return Err("the file has no beads".into());
+        }
         let (top, layer) = beads(prog).fold((0.0f64, 0.05f64), |a, (_, m)| (a.0.max(m.to[2]), a.1.max(height(m))));
         let hz = layer.max(top / GROUPS);
         let mut hx = f64::max(1.0, hz);
@@ -128,8 +139,11 @@ impl Plan {
         }
     }
 
-    fn of(prog: &Program, lim: &Limits, bbox: &BBox, h: [f64; 3], layers: usize) -> Plan {
-        let cells = [((bbox.x1 - bbox.x0) / h[0]).ceil() as usize, ((bbox.y1 - bbox.y0) / h[1]).ceil() as usize, layers];
+    /// `most`: the largest size of a block.
+    fn of(prog: &Program, lim: &Limits, bbox: &BBox, most: [f64; 3], layers: usize) -> Plan {
+        let size = [bbox.x1 - bbox.x0, bbox.y1 - bbox.y0];
+        let cells = [(size[0] / most[0]).ceil() as usize, (size[1] / most[1]).ceil() as usize, layers];
+        let h = [size[0] / cells[0] as f64, size[1] / cells[1] as f64, most[2]];
         let mut all = vec![(0.0f64, 0.0f64, 0usize); cells.iter().product()];
         let (mut ends, mut now, mut last) = (Vec::new(), None::<usize>, 0);
         for (i, m) in beads(prog) {
@@ -145,11 +159,8 @@ impl Plan {
             let volume = m.de * lim.filament_area(m.tool);
             let bottom = m.to[2] - height(m);
             let parts = height_parts(bottom, m.to[2], h[2]);
-            points(m, h[0] / 2.0, |x, y, part| {
-                let (x, y) = (((x - bbox.x0) / h[0]) as usize, ((y - bbox.y0) / h[1]) as usize);
-                if x >= cells[0] || y >= cells[1] {
-                    return;
-                }
+            points(m, h[0].min(h[1]) / 2.0, |x, y, part| {
+                let (x, y) = ((((x - bbox.x0) / h[0]) as usize).min(cells[0] - 1), (((y - bbox.y0) / h[1]) as usize).min(cells[1] - 1));
                 for &(z, high) in parts.iter().filter(|p| p.0 < layers) {
                     let c = &mut all[(z * cells[1] + y) * cells[0] + x];
                     if c.0 == 0.0 {
@@ -351,6 +362,9 @@ pub struct Shape {
     pub risks: Vec<HeatRisk>,
     pub count: usize,
     pub warnings: Vec<String>,
+    /// How far the start and the end of each bead are up at the end of the print (mm). NaN: not known.
+    #[serde(skip)]
+    pub lifts: Vec<[f32; 2]>,
 }
 
 /// All that the steps need.
@@ -447,7 +461,7 @@ impl Input<'_> {
         out.work += s.steps as f64 * plan.blocks.len() as f64;
         out.warp = Some(Warp {
             block_mm: plan.h, blocks: plan.blocks.len(), groups: plan.groups(), plate_bond_mpa: bond, plate_tension_mpa: tension,
-            foot_mm2: foot, loose_mm2: loose, lift_mm: lift, top_lift_mm: top_lift, lost_at_mm: lost,
+            foot_mm2: foot, loose_mm2: loose + 0.0, lift_mm: lift, top_lift_mm: top_lift, lost_at_mm: lost,
         });
         Ok(moved)
     }
@@ -749,6 +763,11 @@ pub fn shape(i: &Input, plan: &Plan) -> Result<Shape, String> {
             moved.curls.push(c);
         }
     }
+    let last = moved.lift.len().checked_sub(1).map(|g| plan.ends[g]);
+    out.lifts = beads(i.prog).map(|(event, m)| match last {
+        Some(last) if event <= last => [m.from, m.to].map(|p| moved.lift(usize::MAX, p[0], p[1], m.to[2]) as f32),
+        _ => [f32::NAN; 2],
+    }).collect();
     if i.does("gravity") {
         i.sag(&mut out);
     }

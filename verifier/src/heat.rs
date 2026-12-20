@@ -131,6 +131,9 @@ pub struct Heat {
     /// Temperature that the beads of each layer find below them: (object, layer).
     #[serde(skip)]
     pub found: BTreeMap<(i32, i32), f64>,
+    /// The same for each event (°C). NaN: no bead, or no plastic below it.
+    #[serde(skip)]
+    pub bead_c: Vec<f32>,
     /// Temperature of the layer below when the next bead comes (°C): mean of the print, and the hottest layer.
     pub below_mean_c: f64,
     pub below_hottest_c: f64,
@@ -143,6 +146,14 @@ pub struct Heat {
     /// Findings of R3 in the `fast` mode that this calculation does not confirm: first and last layer.
     pub only_fast: Vec<[i32; 2]>,
     pub warnings: Vec<String>,
+}
+
+/// Temperature that the beads find below them.
+#[derive(Default)]
+struct Found {
+    layers: BTreeMap<(i32, i32), Below>,
+    /// For each event: sum and weight.
+    beads: Vec<(f32, f32)>,
 }
 
 /// Beads on the layer below, for one object and layer.
@@ -733,7 +744,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// All beads of the print in their order of time. `below` gets the temperature that each bead finds.
-    fn run(&self, sim: &mut Sim, bbox: &BBox, below: &mut BTreeMap<(i32, i32), Below>, plan: &mut Option<Plan>) -> Result<Done, String> {
+    fn run(&self, sim: &mut Sim, bbox: &BBox, found: &mut Found, plan: &mut Option<Plan>) -> Result<Done, String> {
         let (s, d) = (self.o.voxel, &self.data);
         let dt = s * s / (8.0 * d.diffusivity());
         let to_air = |h: f64| (h * dt / (d.density * d.specific_heat * s * 1e-3)) as f32;
@@ -744,6 +755,7 @@ impl Run<'_> {
         let mut chamber = Chamber::new(self.o.room);
         let (mut sum, mut printing, mut low, mut high) = (0.0, 0.0, f64::MAX, f64::MIN);
         let began = std::time::Instant::now();
+        found.beads = vec![(0.0, 0.0); self.prog.events.len()];
         for (i, ev) in self.prog.events.iter().enumerate() {
             let t0 = self.timing.start[i] + waits;
             waits += self.timing.thermal.get(i).copied().unwrap_or(0.0);
@@ -785,7 +797,7 @@ impl Run<'_> {
             while from < 1.0 {
                 let to = ((end - t0) / dur).clamp(from, 1.0);
                 if to > from {
-                    self.put(sim, bbox, m, (from, to), nozzle, t0, aux[m.role as usize], below);
+                    self.put(sim, bbox, (i, m), (from, to), nozzle, t0, aux[m.role as usize], found);
                     from = to;
                 }
                 if from < 1.0 {
@@ -813,7 +825,7 @@ impl Run<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn put(&self, sim: &mut Sim, bbox: &BBox, m: &Move, (a, b): (f64, f64), nozzle: f64, t0: f64, aux: bool, below: &mut BTreeMap<(i32, i32), Below>) {
+    fn put(&self, sim: &mut Sim, bbox: &BBox, (event, m): (usize, &Move), (a, b): (f64, f64), nozzle: f64, t0: f64, aux: bool, found: &mut Found) {
         let s = self.o.voxel;
         let volume = m.de * self.lim.filament_area(m.tool) * (b - a);
         let len = m.xy_len();
@@ -842,11 +854,13 @@ impl Run<'_> {
                 if under > 0 && !aux && !sim.dry {
                     let (t, fill) = sim.at(x, y, under - 1);
                     if fill > 0.3 {
-                        let e = below.entry((m.object, m.layer as i32)).or_insert_with(|| Below {
+                        let e = found.layers.entry((m.object, m.layer as i32)).or_insert_with(|| Below {
                             line: m.line, time_s: t0, position: m.from, tool: m.tool, sum: 0.0, weight: 0.0,
                         });
                         e.sum += t as f64 * each;
                         e.weight += each;
+                        let bead = &mut found.beads[event];
+                        *bead = (bead.0 + t * each as f32, bead.1 + each as f32);
                     }
                 }
                 for &(z, part) in &parts {
@@ -898,7 +912,7 @@ pub fn estimate(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Mate
     let one = |&voxel: &f64| {
         let o = HeatOptions { voxel, cores: 1, chamber: None, room: ROOM, max_seconds: f64::MAX };
         let mut sim = Sim::new(&bbox, voxel, WINDOW, data.glass_temperature, true);
-        Run { prog, timing, lim, data, o }.run(&mut sim, &bbox, &mut BTreeMap::new(), &mut None)?;
+        Run { prog, timing, lim, data, o }.run(&mut sim, &bbox, &mut Found::default(), &mut None)?;
         let blocks = sim.bx * sim.by * (sim.top / BLOCK + 1);
         let memory = (sim.plane * sim.nz * 7 + blocks * 5) as f64 * 4.0 / 1e6;
         Ok(Estimate { voxel_mm: voxel, steps: sim.steps, work: sim.work, seconds: sim.work / speed, memory_mb: memory })
@@ -911,8 +925,9 @@ pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material
     let (filament, data, mut warnings) = pick(materials, prog)?;
     let bbox = bounds(prog)?;
     let mut sim = Sim::new(&bbox, o.voxel, WINDOW, data.glass_temperature, false);
-    let mut below = BTreeMap::new();
-    let done = Run { prog, timing, lim, data, o: o.clone() }.run(&mut sim, &bbox, &mut below, plan)?;
+    let mut found = Found::default();
+    let done = Run { prog, timing, lim, data, o: o.clone() }.run(&mut sim, &bbox, &mut found, plan)?;
+    let below = found.layers;
     let bond = sim.bond_result();
     if o.chamber.is_none() {
         warnings.push("temperature in the chamber: calculated from the plate and the chamber fan, not measured".into());
@@ -964,6 +979,7 @@ pub fn heat(prog: &Program, timing: &Timing, lim: &Limits, materials: &[Material
         filament,
         data,
         plate_c: bed(prog),
+        bead_c: found.beads.iter().map(|b| b.0 / b.1).collect(),
         found: below.iter().map(|(k, b)| (*k, b.sum / b.weight)).collect(),
         below_mean_c: sum / f64::max(weight, 1e-9),
         below_hottest_c: hottest,

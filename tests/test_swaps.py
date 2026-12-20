@@ -98,6 +98,12 @@ class Choosing(unittest.TestCase):
         self.assertEqual(r()[1], 'High Temp Plate')
         self.assertTrue(r('plate') is None or r('plate')[0][0]['type'] == 'ABS')
 
+    def test_the_reason_why_the_material_the_user_asked_for_is_not_used(self):
+        c = shop(plates=['Engineering Plate', 'High Temp Plate'], load={'plate': 'Engineering Plate'}); m = swaps.Model([None], [1], ['PLA'], True)
+        why = lambda plate: swaps.why_not_asked(m, on(c)['slots'], end(c, 0.4), plate)
+        self.assertIn('must not be printed on the Engineering Plate', ' '.join(why('Engineering Plate')))
+        self.assertEqual(why('High Temp Plate'), [])
+
     def test_random_shelves(self):
         """Whatever is owned, loaded and declined: one kind per print, spools where they fit, nothing declined is touched."""
         rng = random.Random(7); ids = [x['id'] for x in helpers.SHELF]

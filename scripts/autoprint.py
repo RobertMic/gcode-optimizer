@@ -775,6 +775,12 @@ def winner(results, sliders):
     return tradeoff.best([r for r in ok if tier(r) == min(map(tier, ok))], sliders)
 
 
+def remarks(model, rack, n):
+    """What a person should know about this choice of spools on hot end n."""
+    why = swaps.why_not_asked(model, rack.loaded['slots'], rack.job.hotends[n], rack.plate) if model.firm else ()
+    return filaments.remarks(model.wanted, rack.pick, model.asked, model.drawn, model.firm, why)
+
+
 def wrong_colours(model, rack, used, loaded, cfg):
     """The parts that do not come out in the colour that is wanted, and the spool that would do it, if there is one."""
     out = []
@@ -817,7 +823,7 @@ def ask(a, model, base, win, results, loaded, why_not, pick, wrong=()):
         'ask': ('Nothing can be printed with what is loaded. ' if not base else f'As loaded, {off}. ' if off else '') + (f'Even with the swap, {then}. ' if then and off else '') + 'Swap ' + ' and '.join(f"{c['part']} ({c['from']} -> {c['to']})" for c in parts) + '?',
         'required': not base, 'swaps': parts, 'minutes': sum(c['minutes'] for c in parts),
         'as_loaded': brief(base) if base else None, 'as_loaded_problem': '; '.join(x for x in (why_not, off) if x) or None, 'with_swaps': brief(win),
-        'still_to_know': filaments.remarks(model.wanted, rack.pick, model.asked, model.drawn) + rack.warn + spool_notes(rack.pick),
+        'still_to_know': remarks(model, rack, n) + rack.warn + spool_notes(rack.pick),
         'if_yes': swaps.command(a.argv, use),
         'if_only_some': 'run the if_yes command with only the accepted parts in --use',
         'if_no': ('nothing more to prepare, the print file is ready for what is loaded' + (f', but {off}' if off else '')) if base else 'it cannot be printed',
@@ -993,7 +999,7 @@ def run(a, cfg, loaded=None):
             with open(os.path.join(out, 'report.md'), 'w') as f:
                 f.write(f'# {name}\n\nNot prepared yet: {why_not}\n\n' + question_md(question))
             return rep
-        warn += filaments.remarks(model.wanted, pick, model.asked, model.drawn) + [w for w in rack.warn if w not in warn]
+        warn += remarks(model, rack, base.point.nozzle) + [w for w in rack.warn if w not in warn]
         warn += spool_notes(pick)
         bad = violations(rack.bench.base[base.point.nozzle])
         if bad:

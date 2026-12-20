@@ -26,7 +26,7 @@ const FACTORS: [(f64, f64); 4] = [(0.2, 0.08), (0.4, 0.02), (0.6, 0.015), (0.8, 
 /// mean. In a study with ABS, compensation left 32% to 45% of the error (Kazmer and Peterson, UMass Lowell).
 const ERROR: f64 = 0.33;
 /// Estimate: a visible wall that moves by this much (mm) shows.
-const UNEVEN: f64 = 0.05;
+pub(crate) const UNEVEN: f64 = 0.05;
 /// Estimate: a thinner string does not show (mm), and neither does a shorter one.
 const STRING: f64 = 0.05;
 const STRING_LENGTH: f64 = 1.0;
@@ -55,6 +55,9 @@ pub struct Pressure {
     /// How many risks there are. `risks` has at most 20 for each kind, the worst first.
     pub count: usize,
     pub risks: Vec<HeatRisk>,
+    /// For each event: the most that the surface of a visible wall moves out (mm); less than 0: in. NaN: no visible wall.
+    #[serde(skip)]
+    pub shifts: Vec<f32>,
 }
 
 /// The filament that the pressure holds in the nozzle.
@@ -127,6 +130,10 @@ struct Wall<'a> {
     prog: &'a Program,
     lim: &'a Limits,
     now: Piece,
+    /// The event where `now` starts, and the one where `last` starts.
+    from: usize,
+    last_from: usize,
+    shifts: Vec<f32>,
     last: Option<Piece>,
     /// (object, wide, layer): the worst place.
     worst: BTreeMap<(i32, bool, i32), Spot>,
@@ -138,20 +145,29 @@ struct Wall<'a> {
 
 impl Wall<'_> {
     fn add(&mut self, i: usize, m: &Move, t: f64, p: Piece) {
+        if self.now.length == 0.0 {
+            self.from = i;
+        }
         self.now.length += p.length;
         self.now.planned += p.planned;
         self.now.out += p.out;
         self.length += p.length;
         if self.now.length >= m.width.max(0.1) {
-            self.look(i, m, t, self.now);
+            self.look(i, m, t, self.now, self.from);
+            self.last_from = self.from;
             self.last = Some(std::mem::take(&mut self.now));
         }
     }
 
-    fn look(&mut self, i: usize, m: &Move, t: f64, p: Piece) {
+    fn look(&mut self, i: usize, m: &Move, t: f64, p: Piece, from: usize) {
         let area = self.lim.filament_area(m.tool);
         let shift = (p.out - p.planned) * area / (p.length * m.layer_height).max(1e-9) / 2.0;
         self.out = self.out.max(shift);
+        for s in &mut self.shifts[from..=i] {
+            if s.is_nan() || shift.abs() > s.abs() as f64 {
+                *s = shift as f32;
+            }
+        }
         self.inward = self.inward.max(-shift);
         if shift.abs() <= UNEVEN {
             return;
@@ -167,13 +183,15 @@ impl Wall<'_> {
     fn end(&mut self, i: usize) {
         let mut p = std::mem::take(&mut self.now);
         let last = self.last.take();
+        let mut from = self.from;
         let Some(Event::Move(m)) = self.prog.events.get(i).filter(|_| p.length > 1e-6) else { return };
         if p.length < 0.5 * m.width {
             if let Some(l) = last {
                 p = Piece { length: p.length + l.length, planned: p.planned + l.planned, out: p.out + l.out };
+                from = self.last_from;
             }
         }
-        self.look(i, m, 1.0, p);
+        self.look(i, m, 1.0, p, from);
     }
 }
 
@@ -203,7 +221,7 @@ fn pressure_with(text: &str, prog: &Program, timing: &Timing, lim: &Limits, mate
     let mut next = 0;
     let mut first = None;
     let mut n = Nozzle { real: usual * (1.0 + error), printer: usual, held: 0.0, advance: 0.0 };
-    let mut wall = Wall { prog, lim, now: Piece::default(), last: None, worst: BTreeMap::new(), length: 0.0, uneven: 0.0, out: 0.0, inward: 0.0 };
+    let mut wall = Wall { prog, lim, now: Piece::default(), from: 0, last_from: 0, shifts: vec![f32::NAN; prog.events.len()], last: None, worst: BTreeMap::new(), length: 0.0, uneven: 0.0, out: 0.0, inward: 0.0 };
     let mut on_wall = None::<usize>;
     let mut leaks: Vec<(f64, f64)> = vec![(0.0, 0.0)];
     let mut leaked = 0.0;
@@ -342,6 +360,7 @@ fn pressure_with(text: &str, prog: &Program, timing: &Timing, lim: &Limits, mate
         leak_mm3: leak,
         count: all.len(),
         risks,
+        shifts: wall.shifts,
     }
 }
 

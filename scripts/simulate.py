@@ -2,7 +2,7 @@
 """The accurate mode of the simulator: how warm the plastic is during a print, how it moves, and the pressure in the nozzle. Nothing goes to the printer.
 
   simulate.py FILE [--estimate] [--here] [--voxel MM] [--chamber C] [--room C] [--minutes N] [--plate N] [--ref FILE] [--rh [N=]VALUE]
-              [--effect [N=]NAME=STATE] [--without STEPS] [--json FILE]
+              [--effect [N=]NAME=STATE] [--without STEPS] [--json FILE] [--page FILE.html]
 
 FILE is sliced: a .gcode file or a .gcode.3mf file. First gbench gives an estimate of the run time for each voxel size. --estimate
 stops there. Then the accurate mode starts with voxels of 0.2 mm, or with the smallest larger ones that are fast enough. The limit
@@ -10,12 +10,15 @@ is `minutes` in the section [simulator] of config.toml (30 if it is not there); 
 heat only. The movement of the plastic (shrinkage, gravity, force of the nozzle) usually adds 2 to 40 s; --without turns steps off
 (shrinkage, gravity, force, pressure).
 
+--page writes one HTML file that shows the simulation to a person: the print in 3D with its temperature, movement and uneven walls, a
+slider for layers and time, and a list of the risks that goes to each place. It needs no internet. It contains the form of the model.
+
 The accurate mode runs in CI. A person must ask for it with --here to run it on this computer, where it uses 2 cores at most.
 Never run a private model in the public CI. Each real run time goes to runs/simulator/times.jsonl and makes the next estimates better.
 
 Exit: 0 done, 1 a hard check failed, 2 it could not start or it stopped at the limit.
 """
-import argparse, datetime, json, os, re, statistics, subprocess, sys, tempfile, zipfile
+import argparse, base64, datetime, gzip, json, os, re, statistics, subprocess, sys, tempfile, zipfile
 
 import config
 
@@ -24,6 +27,7 @@ GBENCH = os.path.join(ROOT, 'verifier', 'target', 'release', 'gbench')
 TIMES = os.path.join(ROOT, 'runs', 'simulator', 'times.jsonl')
 USUAL = 0.2             # mm
 MEMORY = 6000           # MB, the most that is permitted (docs/SIMULATOR_SPEC.md, section 4)
+PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'simulation_page.html')
 ENOUGH = 500            # million voxels: a shorter run says nothing about the speed
 
 
@@ -59,6 +63,22 @@ def gcode_of(path, plate, folder):
         return out
 
 
+def write_page(path, name, report, view):
+    """One HTML file with the beads (file `view` of gbench) and the risks of the report."""
+    with open(view, 'rb') as f:
+        head, beads = json.loads(f.readline()), f.read()
+    accurate = [r for k in ('heat', 'shape', 'pressure') for r in (report.get(k) or {}).get('risks', [])]
+    parts = {'checks': report['checks']['checks'], 'fast': report['risks'], 'accurate': accurate}
+    with open(PAGE, encoding='utf-8') as f:
+        page = f.read()
+    # A '<' in a name must not end the script.
+    data = json.dumps({'name': name, 'view': head, 'parts': parts}).replace('<', '\\u003c')
+    before, rest = page.split('__HEAD__')
+    middle, after = rest.split('__BEADS__')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(before + data + middle + base64.b64encode(gzip.compress(beads, 6, mtime=0)).decode() + after)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('file')
@@ -72,6 +92,7 @@ def main():
     ap.add_argument('--effect', action='append', default=[])
     ap.add_argument('--without')
     ap.add_argument('--json')
+    ap.add_argument('--page')
     a = ap.parse_args()
     try:
         minutes = a.minutes or config.load()['simulator']['minutes']
@@ -100,7 +121,8 @@ def main():
         if voxel is None:
             print('error: no voxel size is fast enough: a person can make the limit higher (--minutes)', file=sys.stderr)
             return 2
-        cmd += ['--accurate', '--voxel', str(voxel), '--json', os.path.abspath(a.json) if a.json else js]
+        js, view = os.path.abspath(a.json) if a.json else js, os.path.join(d, 'view')
+        cmd += ['--accurate', '--voxel', str(voxel), '--json', js] + (['--view', view] if a.page else [])
         cmd += ['--here'] * a.here + [x for k in ('chamber', 'room') if getattr(a, k) is not None for x in (f'--{k}', str(getattr(a, k)))] + (['--ref', a.ref] if a.ref else []) + (['--without', a.without] if a.without else [])
         sys.stdout.flush()
         r = subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
@@ -111,6 +133,9 @@ def main():
             with open(TIMES, 'a') as f:
                 f.write(json.dumps({'date': datetime.date.today().isoformat(), 'ci': in_ci(), 'voxel': voxel, 'seconds': float(m[1]),
                                     'cores': int(m[2]), 'work': int(m[3])}) + '\n')
+        if a.page and r.returncode in (0, 1):
+            write_page(a.page, os.path.basename(a.file).split('.gcode')[0], json.load(open(js)), view)
+            print(f'page: {a.page}')
         return r.returncode
 
 

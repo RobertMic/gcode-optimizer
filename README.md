@@ -202,6 +202,7 @@ scripts/
   measure.py     sizes of pins, walls and gaps in the G-code, to compare a part with its fit test
   algorithms.py  the algorithms that can make a print faster, each with a name and a version
   compare.py     which of them help a print: each alone, then together; writes a record
+  simulation_page.html  the page that simulate.py --page fills with a simulation
   simulate.py    the accurate mode of the simulator: how warm the plastic stays, how it moves, pressure in the nozzle; estimate, time limit, record of run times
   testparts.py   write the small parts whose print shows if the simulator's risk checks are right (docs/TEST_PARTS.md)
   sweep.py, polysonic.py, calibrate.py   used for the experiments above

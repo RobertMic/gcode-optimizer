@@ -95,6 +95,14 @@ class Wishes(unittest.TestCase):
         self.assertNotIn('WRONG', ' '.join(F.remarks([F.colour('white')], [slot()])))
         self.assertNotIn('WRONG', ' '.join(F.remarks([None], [slot(colour='#000000')], drawn=['#FFFFFF'])))
 
+    def test_another_material_than_the_user_asked_for_is_called_wrong(self):
+        abs_ = [slot('A3', 'ABS', GREEN, 'Bambu ABS', 'GFB00')]
+        firm = F.remarks([None], abs_, {'PLA'}, None, True, ['Bambu PLA Basic must not be printed on the Engineering Plate'])[0]
+        self.assertTrue(firm.startswith('WRONG MATERIAL: PLA was asked for, but this file is for ABS'), firm)
+        self.assertIn('Engineering Plate', firm)
+        self.assertIn('made for PLA', F.remarks([None], abs_, {'PLA'})[0], 'only the model says PLA: no more than a note')
+        self.assertEqual(F.remarks([None], abs_, {'ABS'}, None, True), [])
+
 
 class Looks(unittest.TestCase):
     def test_plain_beats_special_finishes(self):

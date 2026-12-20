@@ -162,6 +162,18 @@ def loaded_pick(model, slots, hotends, plate, sliders=None):
         raise filaments.NoFilament(f'{e}: ' + '; '.join(why) if why else str(e))
 
 
+def why_not_asked(model, slots, hotend, plate):
+    """Why the loaded spools of the kind that the user asked for cannot be used on this hot end and plate."""
+    why = []
+    for s in slots:
+        if s.get('type') and filaments.kind(s['type']) in model.asked:
+            try:
+                filaments.usable(s, hotend, (plate,))
+            except filaments.NoFilament as e:
+                why.append(str(e))
+    return list(dict.fromkeys(why))
+
+
 def best_pick(model, loaded, cfg, hotend, sliders, no, before=None, typical_s=3600.0):
     """The best spools for this hot end among the loaded ones and the shelf, weighing colours, kind, speed and strength
     against the bother of changing spools. Returns (pick, plate) or None. Spools to load carry 'new': True and the slot

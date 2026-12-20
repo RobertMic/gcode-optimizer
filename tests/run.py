@@ -24,8 +24,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 
-def py(*tests, **env):
-    return [sys.executable, '-W', 'ignore::ResourceWarning', '-m', 'unittest', *tests], HERE, env
+def py(*tests, python=sys.executable, **env):
+    return [python, '-W', 'ignore::ResourceWarning', '-m', 'unittest', *tests], HERE, env
 
 
 def files(quick):
@@ -98,7 +98,7 @@ def main():
                 print('skipped: verifier (Rust), cargo is not installed')
             python = os.path.join(ROOT, 'cad', '.venv', 'bin', 'python')      # its packages live only there
             if os.path.exists(python):
-                jobs.append(('design (build123d)', [python, '-m', 'unittest', 'cad_test'], HERE, {}))
+                jobs.append(('design (build123d)', *py('cad_test', python=python)))
             else:
                 print('skipped: design (build123d), first run: uv sync --project cad')
         if arg == '':

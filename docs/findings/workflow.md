@@ -24,3 +24,5 @@ Back to [FINDINGS.md](../FINDINGS.md).
   test failed (19 seconds against a threshold of 10). It passed alone in 4.45 seconds. Investigate
   timing variability under concurrent slicing if it recurs. The isolated run also showed unclosed-file
   warnings in `filaments.py` and `make_print.py`.
+- After a rebase that changes `verifier/`, the first `./dev test` can fail in `test_reorder`: the Rust job builds `gopt` at the same time,
+  so other tests still use the old one. Run `cd verifier && cargo build --release` first.

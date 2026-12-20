@@ -38,6 +38,17 @@ Ask the assistant for the part, with photos. It follows `.agents/skills/design-3
 The checks of the design show shape, fit and free space. They do not show strength. The examination gives a score for strength, to compare
 two versions. It is not a load in newtons.
 
+## Different goals for parts of a model
+
+Parts of a model can have their own goal. Say, for example: "the lettering on top must look good, the base must be strong, and the rest can
+be fast". The assistant finds the heights and gives each region its own sliders, or the exact settings of an earlier print (next section).
+
+- A region is a range of heights over the full plate. Two parts at the same height have the same settings. Ranges cannot overlap.
+- Each region with its own sliders makes the search longer.
+- The report shows each region with its settings. No part is printed this way yet, so examine the first one well.
+
+Commands: [CLI.md](CLI.md#own-settings-for-a-region---region).
+
 ## Keeping a fit that works
 
 Pins, holes and snap fits can change when other settings print them. If an earlier print fits, a test piece or the full part, tell the
@@ -50,7 +61,7 @@ lock, and uses them only at the heights that you need. The sliders decide the re
 - The report shows what is different in that range, and warns if only the earlier print had a brim.
 
 Example from the G-code of an ABS part: 1h49m and not 2h46m, with the same pin sizes. No part is printed with a lock yet, so check the
-fit of the first one. Commands: [CLI.md](CLI.md#the-same-fit-again---lock).
+fit of the first one. Commands: [CLI.md](CLI.md#the-same-fit-again-a-lock).
 
 ## What matters to you
 
@@ -234,7 +245,7 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 | `--filaments project` | Use the project's own filaments, not what is loaded |
 | `--filament "NAME"` | One preset for everything |
 | `--keep wall_loops,layer_height` | Leave these settings of the project alone |
-| `--lock FILE`, `--lock-z 3:12` | Give one region the settings of an earlier print, so that it fits the same ([how](CLI.md#the-same-fit-again---lock)) |
+| `--region 3:12=quality`, `--region 3:12=FILE.json` | Give a range of heights its own goal, or the settings of an earlier print, so that it fits the same ([how](CLI.md#own-settings-for-a-region---region)) |
 | `--humidity wet` | The spools were in humid air. Also `dry`, `normal`, a percentage, or one slot: `A4=60`. Without it: the percentage from the AMS, or 50% if the AMS sends none |
 | `--plate N`, `--out DIR`, `--tries N` | Which plate, where to, how many settings to try (45) |
 

@@ -4,9 +4,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import helpers
@@ -129,6 +131,42 @@ class Presets(unittest.TestCase):
         for want, expected in [('strength', 'solid'), ('strength,speed', 'functional'),
                                ('strength,quality', 'functional'), ('speed', 'standard')]:
             self.assertEqual(ap.arguments(['a.stl', '--want', want], helpers.cfg()).body, expected)
+
+    def test_regions(self):
+        base = ['a.stl', '--speed', '80', '--quality', '10', '--strength', '20']
+        regions = lambda *t: ap.arguments(base + [x for r in t for x in ('--region', r)], helpers.cfg()).regions
+        self.assertEqual(regions(), [])
+        a, b = regions('3:6=quality', '9:=quality=100, speed=0')
+        self.assertEqual((a.z, a.lock, a.sliders), ((3, 6), None, ap.tradeoff.want('quality')))
+        self.assertEqual((b.z, b.sliders), ((9, ap.lock.TOP), {'speed': 0, 'quality': 100, 'strength': 20}))
+        for bad, why in (('3:6', 'pick from'), ('3:6=nice', 'pick from'), ('3:6=quality=high', 'could not convert'), ('3:6=quality=200', '0 to 100'),
+                         ('3:6=walls=3', 'not a slider'), ('6:3=quality', 'not a range'), ('3:6=speed=0,quality=0,strength=0', 'all three'), ('3:6=no.json', 'not a lock')):
+            with self.subTest(bad), self.assertRaisesRegex(ap.Failed, why):
+                regions(bad)
+        with self.assertRaisesRegex(ap.Failed, 'overlap'):
+            regions('3:6=quality', '5:8=strength')
+
+    def test_a_region_is_searched_as_if_it_were_the_full_model(self):
+        """Its sliders choose its settings. The rest is searched with the region in place."""
+        a = ap.arguments(['a.stl', '--want', 'speed', '--region', '3:6=strength'], helpers.cfg())
+        asked = []
+
+        class Bench:
+            plans, cfg = {}, {0.4: {'wall_loops': '2', 'sparse_infill_density': '15%', 'default_acceleration': '10000', 'layer_height': '0.2'}}
+
+            def one(self, p, body=None):
+                asked.append(body)
+                return ap.tradeoff.Result(p, seconds=1000, settings=ap.tradeoff.settings(p, 0.42, 0.45, 500, 20000, body)).score(0.5, p.body / 10)
+
+        rack = ap.Rack.__new__(ap.Rack)
+        rack.job, rack.bench, rack.heights, rack.goals, rack.why = SimpleNamespace(a=a, ex=SimpleNamespace(map=map)), Bench(), {0.4: [0.12, 0.2]}, {}, {}
+        self.assertEqual(rack.plan([0.4], 20, time.time() + 60), [0.4])
+        self.assertEqual(set(asked), {'solid'})
+        fit, = rack.bench.plans[0.4].fits
+        self.assertEqual((fit.lock['region']['sparse_infill_density'], rack.goals[a.regions[0], 0.4].point.body), ('100%', 10))
+        n = len(asked)
+        rack.plan([0.4], 20, time.time() + 60)
+        self.assertEqual(len(asked), n, 'not searched again')
         self.assertEqual(tradeoff.body_preset(dict(speed=25, quality=25, strength=25), 'auto'), 'standard')
         self.assertEqual(tradeoff.body_preset(dict(speed=10, quality=10, strength=30), 'auto'), 'solid')
         self.assertEqual(tradeoff.body_preset(tradeoff.want('strength'), 'standard'), 'standard')

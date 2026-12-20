@@ -1,6 +1,6 @@
 # Different settings for different parts of a model: Specification
 
-Version 0.1, 2026-12-19. Agreed with the user. Section 10 shows what is built.
+Version 0.2, 2026-12-20. Agreed with the user. Section 10 shows what is built.
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -107,9 +107,21 @@ An example: pads for the first layers, then infill, then a short tower, because 
 - A tower cannot start in the air. Thus `gopt` plans backward from the last change. A print of 250 mm needs about 160 mm of tower.
 - Different types of plastic need separate towers.
 
-## 7. Own sliders for each region
+## 7. Several regions, each with its own settings
 
-Later each region can have its own sliders, with its own scores. The lock is the simple case: its region has fixed settings.
+A print can have any number of regions at different heights: `--region LOW:HIGH=SOURCE`, one time for each region.
+
+| No. | Decision |
+|---|---|
+| R1 | The source of the settings is a lock (an earlier print) or sliders (a goal). Both use the same mechanism, so they can be mixed in one print. |
+| R2 | For sliders, the tool searches as if the full model had this goal. It takes the settings of the best result for the region. Then it searches the settings of the rest with all regions in place. |
+| R3 | The scores of a region are those of the full model with its settings. `gbench` does not score a part of a print. |
+| R4 | Regions must not overlap. Each region starts exactly where the user asks, if the layers before it can be made to fit. If not, the report says where it starts. |
+| R5 | Between two regions the print has the settings of the rest. |
+| R6 | Bambu Studio has one value for some settings (section 3). If two locks need different values, the run stops and says which. Sliders never change these settings. |
+| R7 | Each region is stored in the G-code as a full lock. Thus `lock.py save` can copy any region of a finished print. |
+
+Two regions at the same height, side by side, are not possible in this way. That is stage 2.
 
 ## 8. Limits that never change
 
@@ -128,9 +140,10 @@ Bambu's limits for the machine and the filament apply in each region. No check b
 
 | Stage | Content | State |
 |---|---|---|
-| 1 | Lock file, ranges of Z, local speed and acceleration, fit match | Built (2026-12-19): `scripts/lock.py`, `--lock`. A real part is sliced with it and looked at (2026-12-20), but not printed yet |
+| 1 | Lock file, ranges of Z, local speed and acceleration, fit match | Built (2026-12-19): `scripts/lock.py`, now used with `--region`. A real part is sliced with it and looked at (2026-12-20), but not printed yet |
 | 2 | Method A: flat joint, then fingers. Measure the time. Correct `gopt` as in section 5 | |
 | 3 | Method C, only if the fingers are not good enough | |
 | 4 | Mixed priming: infill and pads first, then towers | |
 | 5 | Method B | |
-| 6 | Own sliders for each region, scores for each region, suggestions by the LLM | |
+| 6 | Several regions, each with a lock or its own sliders (section 7) | Built (2026-12-20): `--region`. Done before stage 2, because stage 2 needs several regions |
+| 7 | Regions at the same height, side by side, with `--region` | Comes with stage 2 |

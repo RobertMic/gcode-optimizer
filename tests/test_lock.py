@@ -39,7 +39,7 @@ SLOW = {'default_acceleration': '4000', 'outer_wall_acceleration': '1000'}
 class Bands(unittest.TestCase):
     def check(self, z, height, rest, first=0.2, least=0.08):
         """The layers fill each range exactly, and no layer is thinner than the hot end allows."""
-        b = lock.bands(z, height, rest, first, least)
+        b = [(*x[:3], x[3] is not None) for x in lock.bands([(*z, height)], rest, first, least)]
         at = 0.0
         for n, (lo, hi, h, _) in enumerate(b):
             self.assertAlmostEqual(lo, at, 4); at = hi
@@ -69,6 +69,21 @@ class Bands(unittest.TestCase):
         self.assertAlmostEqual(self.check((3, 4), 0.28, 0.2)[-1][1], 4.12)
         self.assertEqual(self.check((3, lock.TOP), 0.28, 0.2)[-1][1], lock.TOP)
 
+    def test_several_regions(self):
+        """Layers fill the space between the regions, so that each starts where it was asked."""
+        b = lock.bands([(3, 5, 0.12), (7, 8, 0.28), (20, lock.TOP, 0.08)], 0.2, 0.2, 0.08)
+        self.assertEqual([x[0] for x in b if x[3] is not None], [3, 7, 20])
+        for (_, hi, _, _), (lo, *_) in zip(b, b[1:]):
+            self.assertEqual(hi, lo)
+        for lo, hi, h, _ in b[1:-1]:
+            self.assertGreaterEqual(h, 0.08 - 1e-6)
+            self.assertAlmostEqual((hi - lo) / h, round((hi - lo) / h), 2)
+        # too little space between two regions: the second one starts where the first one ends
+        b = lock.bands([(3, 5, 0.12), (5.1, 6, 0.2)], 0.2, 0.2, 0.08)
+        self.assertEqual((b[-2][1], b[-1][0]), (5.04, 5.04))
+        with self.assertRaisesRegex(Failed, 'no place'):
+            lock.bands([(3, 5, 0.28), (5, 5.05, 0.2)], 0.2, 0.2, 0.08)
+
     def test_range(self):
         self.assertEqual(lock.zrange('3:12'), (3, 12))
         self.assertEqual(lock.zrange('3:'), (3, lock.TOP))
@@ -87,7 +102,7 @@ class Lock(unittest.TestCase):
         k = copy.deepcopy(self.lock)
         for name, v in change.items():
             k[name].update(v)
-        return lock.Fit(k, z).edit(g or self.print)
+        return lock.Plan([lock.Fit(k, z)]).edit(g or self.print)
 
     def test_only_the_region_gets_other_accelerations(self):
         out, problem = self.edit()
@@ -126,11 +141,49 @@ class Lock(unittest.TestCase):
 
     def test_lock_of_a_locked_print_is_the_same_lock(self):
         out = lines(self.edit((2, 4))[0])
-        again = lock.embedded(out)
+        again, = lock.embedded(out)
         self.assertEqual(again['z'], [2, 4])
         self.assertEqual(again['lock']['acceleration'], self.lock['acceleration'])
-        with self.assertRaisesRegex(Failed, 'only from 2 mm to 4 mm'):
+        with self.assertRaisesRegex(Failed, 'own settings, 2 mm to 4 mm'):
             lock.save(out, (1, 3))
+        self.assertEqual(lock.save(out)['acceleration'], self.lock['acceleration'])
+        self.assertEqual(lock.save(out, (4, 6))['acceleration'], lock.save(self.print)['acceleration'], 'outside the region')
+
+    def test_each_region_gets_its_own_settings(self):
+        """One region from a lock, one from sliders that asks for less than a lock does."""
+        c = {**CONFIG, 'outer_wall_acceleration': ['3000']}
+        goal = lock.goal({'wall_loops': '6'}, c, 0.4)
+        self.assertEqual((goal['region']['wall_loops'], goal['acceleration']['outer_wall_acceleration']), ('6', '3000'))
+        out, problem = lock.Plan([lock.Fit(goal, (4.4, 5)), lock.Fit(self.lock, (2, 4))]).edit(self.print)
+        self.assertIsNone(problem)
+        out = lines(out)
+        of = lambda *z: lock.seen(out, z)['Outer wall']['acceleration']
+        self.assertEqual([of(*z) for z in ((0.2, 2), (2, 4), (4, 4.4), (4.4, 5), (5, 6))], [5000, 1000, 5000, 3000, 5000])
+        self.assertEqual([m['z'] for m in lock.embedded(out)], [[2, 4], [4.4, 5]])
+        # both come back out of the print as complete locks, and only one at a time
+        again = lock.save(out, (4.4, 5))
+        self.assertEqual((again['region']['wall_loops'], again['acceleration']['outer_wall_acceleration']), ('6', '3000'))
+        self.assertEqual(again['filaments'], self.lock['filaments'])
+        self.assertEqual(lock.save(out, (2.2, 3.8))['acceleration'], self.lock['acceleration'])
+        with self.assertRaisesRegex(Failed, 'inside one of them'):
+            lock.save(out)
+
+    def test_regions_that_touch(self):
+        other = copy.deepcopy(self.lock); other['acceleration']['outer_wall_acceleration'] = '2000'
+        out = lines(lock.Plan([lock.Fit(self.lock, (2, 4)), lock.Fit(other, (4, 5))]).edit(self.print)[0])
+        of = lambda *z: lock.seen(out, z)['Outer wall']['acceleration']
+        self.assertEqual([of(*z) for z in ((3.8, 4), (4, 4.2), (5, 5.2))], [1000, 2000, 5000])
+
+    def test_a_region_without_walls_is_named(self):
+        k = lock.Fit(self.lock, (2, 4)), lock.Fit(self.lock, (8, 9), 'the upper lock')
+        self.assertIn('where the upper lock must apply', lock.Plan(k).edit(self.print)[1])
+
+    def test_regions_that_cannot_be_together(self):
+        with self.assertRaisesRegex(Failed, 'overlap'):
+            lock.Plan([lock.Fit(self.lock, (3, 5)), lock.Fit(self.lock, (2, 4))])
+        other = copy.deepcopy(self.lock); other['whole_print']['wall_generator'] = 'classic'
+        with self.assertRaisesRegex(Failed, 'needs wall_generator = arachne, and B needs classic'):
+            lock.Plan([lock.Fit(self.lock, (2, 4), 'A'), lock.Fit(other, (4, 5), 'B')])
 
     def test_stops_if_the_slicer_did_something_else(self):
         for g, want in ((gcode([0.2] * 10 + [0.1] * 20), 'made a layer of 0.1 mm'), (gcode([0.2] * 5), 'no walls from 2 mm'),
@@ -142,7 +195,7 @@ class Lock(unittest.TestCase):
                 self.assertIn(want, self.edit(g=g)[1] or '')
 
     def test_refuses_another_hot_end_and_filament(self):
-        f = lock.Fit(self.lock, (2, 4))
+        f = lock.Plan([lock.Fit(self.lock, (2, 4))])
         self.assertIsNone(f.refuse(0.4, ['Bambu ABS @BBL X1C']))
         self.assertIn('0.4 mm hot end', f.refuse(0.6, ['Bambu ABS @BBL X1C']))
         self.assertIn('not for PLA', f.refuse(0.4, ['PLA']))
@@ -159,14 +212,14 @@ class Project(unittest.TestCase):
         self.lock = lock.save(gcode([0.2] * 30, layer_height=0.12, wall_loops=5))
         self.cfg = {k: [v] if k in ('min_layer_height', 'max_layer_height') else v for k, v in CONFIG.items()}
 
-    def settings(self, z=(3, 5), cfg=None, files=None, rest=0.2):
+    def settings(self, z=(3, 5), cfg=None, files=None, rest=0.2, more=()):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 'p.3mf')
             with zipfile.ZipFile(p, 'w') as f:
                 f.writestr('3D/3dmodel.model', '<build><item objectid="2"/><item objectid="4"/><item objectid="4"/></build>')
                 for n, t in (files or {}).items():
                     f.writestr(n, t)
-            fit = lock.Fit(self.lock, z)
+            fit = lock.Plan([lock.Fit(self.lock, z), *more])
             return fit.settings(p, {**self.cfg, **(cfg or {})}, rest), fit.overrides(p)
 
     def test_ranges_for_each_object(self):
@@ -177,6 +230,16 @@ class Project(unittest.TestCase):
         self.assertEqual(over['wall_generator'], 'arachne')
         self.assertNotIn('initial_layer_speed', over); self.assertNotIn('layer_height', over)
         self.assertEqual(warn, [])
+
+    def test_ranges_for_each_region(self):
+        goal = lock.Fit(lock.goal({'layer_height': '0.28', 'wall_loops': '2'}, self.cfg, 0.4), (10, 12))
+        over, _ = self.settings(more=[goal])
+        x = over['__files']['Metadata/layer_config_ranges.xml']
+        one = x.split('</object>')[0]
+        self.assertEqual(one.count('<range '), one.count('"layer_height">'))
+        self.assertEqual((one.count('"wall_loops">5<'), one.count('"wall_loops">2<')), (1, 1))
+        self.assertIn('min_z="10.00000" max_z="12.24000"', one)
+        self.assertEqual(over['wall_generator'], 'arachne', 'from the lock')
 
     def test_first_layer_only_if_the_region_has_it(self):
         self.assertEqual(self.settings((0, 5))[0]['initial_layer_speed'], '50')

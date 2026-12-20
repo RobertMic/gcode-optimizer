@@ -95,16 +95,27 @@ rest of the inventory. `--open` shows the result in Bambu Studio, unless there i
 Other options: `--filament "NAME"` (ignore what is loaded), `--filaments project` (keep the project's own),
 `--keep wall_loops,layer_height` (leave these project settings alone), `--plate N`, `--out DIR`.
 
+**If parts of the model need different things, suggest regions yourself.** `--region LOW:HIGH=SOURCE` gives a range of heights its own
+settings, one time for each region. The sliders of the print decide the rest. Examples: lettering or a curved top `=quality`, a thin
+neck or a hook that carries load `=speed=0,strength=100`, a fit surface `=projects/TEST.lock.json`.
+
+- Find the heights in the model, not by guessing. Tell the user each range, its goal and the reason.
+- A range applies to everything at that height. If two parts at the same height need different things, the tool cannot do it yet: say so, and
+  give the range the sliders of the more important one.
+- Strength: a part breaks at its weakest place. A strong region helps only if the load is there. If the load goes through the full part, use the sliders of the print.
+- Do not make a region for a small gain. Each change of settings can leave a visible line on the wall, and each region makes the search longer.
+- Read `regions` in the report, and tell the user the settings and the real heights of each region. No part is printed this way yet.
+
 **If a part of the model must fit something, and an earlier print of it fits** (a test piece or the full part): do not trust
 equal sliders, they can choose other layers and speeds. Offer the lock yourself, also if the user does not know it. The region
 then prints as before, and the rest can be fast:
 
 1. `python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z LOW:HIGH`, with the heights of the fit surface in that print.
-2. Add `--lock projects/TEST.lock.json --lock-z LOW:HIGH`, with the heights of the same surface in this model. Suggest the region
+2. Add `--region LOW:HIGH=projects/TEST.lock.json`, with the heights of the same surface in this model. Suggest the region
    yourself from the model (pins, holes, threads, snap fits), add about 1 mm above and below, and tell the user which heights you chose.
 3. The sliders now decide only the rest of the part. If the part carries a load, keep strength up: `--speed 100 --strength 0`
    makes everything outside the region weak.
-4. Read the report. Tell the user each entry of `lock.differences` and `lock.whole_print`, and each warning about the plate or the
+4. Read the report. Tell the user each entry of `differences` of that region and of `regions.whole_print`, and each warning about the plate or the
    brim. If the earlier print had a brim and this one has none, slice again with `--body functional` (ABS, ASA) or `--body solid`:
    a corner that lifts changes the fit.
 5. Compare the sizes of the fit surface: `python3 scripts/measure.py EARLIER.gcode.3mf NEW.gcode.3mf --box=X0,Y0,Z0,X1,Y1,Z1`.

@@ -336,9 +336,10 @@ class Odd(Pipeline):
             self.assertEqual(lock.main(['save', test['print_file'], file, '--z', '2:5']), 0)
         speed = ('--speed', '100', '--quality', '0', '--strength', '0', '--decline', 'all')
         free = run(part, *speed, out=self.out('o_free'), tries=3)
-        r = run(part, *speed, '--lock', file, '--lock-z', '5.1:9', out=self.out('o_lock'), tries=3)
+        r = run(part, *speed, '--region', f'5.1:9={file}', out=self.out('o_lock'), tries=3)
         self.check_package(r)
-        k = r['lock']
+        k, = r['regions']['regions']
+        self.assertEqual(k['source'], 'lock')
         self.assertEqual(k['z'][0], 5.1); self.assertGreaterEqual(k['z'][1], 9)
         want = lock.load(file)['measured']
         for role in 'Outer wall', 'Inner wall':
@@ -348,11 +349,32 @@ class Odd(Pipeline):
         above, same = (lock.seen(x, (10, 14)) for x in (g, measure.read(free['print_file'], 1)))
         self.assertEqual(above['Outer wall']['acceleration'], same['Outer wall']['acceleration'], 'the rest is for speed')
         self.assertNotEqual(above['Outer wall'], want['Outer wall'])
-        self.assertIn('## Locked settings', open(os.path.join(os.path.dirname(r['print_file']), 'report.md')).read())
+        self.assertIn('## Regions with their own settings', open(os.path.join(os.path.dirname(r['print_file']), 'report.md')).read())
         # the lock also comes back out of this print, and another hot end is refused
         self.assertEqual(lock.save(g)['region'], lock.load(file)['region'])
         with self.assertRaisesRegex(ap.Failed, 'is for the 0.4 mm hot end'):
-            run(part, *speed, '--lock', file, '--lock-z', '5.1:9', rack=dict(RACK, hotend=0.6), out=self.out('o_wrong'), tries=1)
+            run(part, *speed, '--region', f'5.1:9={file}', rack=dict(RACK, hotend=0.6), out=self.out('o_wrong'), tries=1)
+
+    def test_regions_with_their_own_sliders(self):
+        """Two regions of a fast print: one for quality, one for strength. The rest stays fast."""
+        part = helpers.write_stl(self.out('tall.stl'), *helpers.box(0, 0, 0, 30, 30, 16))
+        r = run(part, '--speed', '100', '--quality', '0', '--strength', '0', '--decline', 'all', '--region', '3:6=quality',
+                '--region', '9:12=speed=0,strength=100', out=self.out('o_regions'), tries=3)
+        self.check_package(r)
+        fine, strong = r['regions']['regions']
+        self.assertEqual([x['source'] for x in (fine, strong)], ['sliders'] * 2)
+        self.assertEqual((fine['z'][0], strong['z'][0]), (3, 9))
+        self.assertEqual((strong['sliders'], fine['sliders']['quality']), ({'speed': 0, 'quality': 0, 'strength': 100}, 90))
+        g = measure.read(r['print_file'], 1)
+        rest = lock.seen(g, (13, 16))['Outer wall']
+        self.assertLess(fine['measured']['Outer wall']['layer_height'], rest['layer_height'])
+        self.assertLess(fine['measured']['Outer wall']['acceleration'], rest['acceleration'])
+        for x in fine, strong:
+            self.assertAlmostEqual(x['measured']['Outer wall']['layer_height'], float(x['settings']['layer_height']), 2)
+        self.assertGreater(int(strong['settings']['wall_loops']), int(r['walls']))
+        self.assertGreater(strong['strength_score'], r['strength_score'])
+        # a region that the sliders made can be saved as a lock
+        self.assertEqual(lock.save(g, (3, 6))['region']['layer_height'], fine['settings']['layer_height'])
 
     def test_strength_with_kept_settings(self):
         p = self.edit('kept', dict(wall_loops='3', sparse_infill_density='21%', brim_type='no_brim'))

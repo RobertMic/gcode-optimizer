@@ -5,9 +5,8 @@ usage: python3 lock.py save PRINT LOCK.json [--z LOW:HIGH] [--plate N]
        python3 lock.py show LOCK.json
 
 save      copies the settings of a finished print into a small file, the lock. Use it in the next print with
-          autoprint.py MODEL --lock LOCK.json --lock-z LOW:HIGH. The region of the next model gets these settings. The
-          sliders decide the rest. If PRINT was itself made with a lock, save copies that lock and not the fast settings
-          of the rest.
+          autoprint.py MODEL --region LOW:HIGH=LOCK.json. The region of the next model gets these settings. The
+          sliders decide the rest. If PRINT has regions itself, save copies the settings of the region that --z is in.
 compare   shows what is different in the region: real layer height, line width, speed, acceleration, fan and layer time.
           With two --z, the second one is for the second print.
 show      prints a lock in a short form.
@@ -116,12 +115,14 @@ def num(v):
 
 
 def embedded(lines):
-    """The lock and the region that a print was made with, or None."""
+    """The regions that a print was made with, lowest first: [{'z', 'lock'}]."""
+    out = []
     for l in lines:
         if l.startswith(MARK):
-            return json.loads(l[len(MARK):])
+            out.append(json.loads(l[len(MARK):]))
         if l.startswith('; CHANGE_LAYER'):
-            return None
+            break
+    return out
 
 
 def brim(lines):
@@ -129,25 +130,39 @@ def brim(lines):
     return any(l.startswith('; FEATURE: Brim') for l in lines)
 
 
+def whole(lines, c):
+    """A lock with everything that the header of the G-code says."""
+    return {'fit_lock': VERSION, 'slicer': version(lines), 'hotend': num(c['nozzle_diameter']), 'plate': c.get('curr_bed_type'),
+            'filaments': spools(lines, c), 'region': {k: c[k] for k in BAND if k in c},
+            'acceleration': {k: c[k] for k in ACCEL if k in c}, 'first_layer': {k: c[k] for k in FIRST if k in c},
+            'whole_print': {k: c[k] for k in WHOLE if k in c}, 'brim': brim(lines)}
+
+
 def save(lines, z=None):
     """The lock of a finished print. `z`: where its fit surface is."""
     old = embedded(lines)
+    if z:
+        old = [o for o in old if o['z'][0] < z[1] - 1e-6 and z[0] < o['z'][1] - 1e-6]
+    if len(old) > 1 or old and z and not old[0]['z'][0] - 1e-6 <= z[0] < z[1] <= old[0]['z'][1] + 1e-6:
+        raise Failed(f"this print has regions with their own settings, {' and '.join(mm(o['z']) for o in old)}. Give a range inside one of them with --z")
     if old:
-        lock, z = old['lock'], z or tuple(old['z'])
-        if z[0] < old['z'][0] - 1e-6 or z[1] > old['z'][1] + 1e-6:
-            raise Failed(f"this print has locked settings only from {mm(old['z'])}. Give a range inside that")
+        lock, z = old[0]['lock'], z or tuple(old[0]['z'])
     else:
-        c = header(lines)
-        lock = {'fit_lock': VERSION, 'slicer': version(lines), 'hotend': num(c['nozzle_diameter']), 'plate': c.get('curr_bed_type'),
-                'filaments': spools(lines, c), 'region': {k: c[k] for k in BAND if k in c},
-                'acceleration': {k: c[k] for k in ACCEL if k in c}, 'first_layer': {k: c[k] for k in FIRST if k in c},
-                'whole_print': {k: c[k] for k in WHOLE if k in c}, 'brim': brim(lines)}
+        lock = whole(lines, header(lines))
         if z:
-            h, real = num(c['layer_height']), seen(lines, z).get('Outer wall')
+            h, real = num(lock['region']['layer_height']), seen(lines, z).get('Outer wall')
             if real and abs(real['layer_height'] - h) > 0.005:
                 raise Failed(f"the layers there are {real['layer_height']:g} mm and not the {h:g} mm of the settings. "
                              'This print has its own layer heights in some parts, which a lock cannot copy')
     return dict(lock, measured=seen(lines, z, layer_times(lines)) if z else None)
+
+
+def goal(settings, cfg, nozzle):
+    """A lock for settings that the search found, and that no print has used yet. It asks only for what one region can have."""
+    text = lambda v: ','.join(map(str, v)) if isinstance(v, list) else str(v)
+    c = {**cfg, **settings}
+    return {'fit_lock': VERSION, 'hotend': nozzle, 'filaments': [], 'first_layer': {}, 'whole_print': {},
+            'region': {k: text(c[k]) for k in BAND if k in c}, 'acceleration': {k: text(c[k]) for k in ACCEL if k in c}}
 
 
 def load(path):
@@ -177,27 +192,34 @@ def spread(distance, height, least):
     return None
 
 
-def bands(z, height, rest, first, least):
-    """Ranges of Z with one layer height each: [(low, high, layer height, locked?)]. Layers end exactly at the start of the
-    region. The region can become larger than asked for: down to the plate, or up to the end of its last layer.
-    `height`, `rest`: layer heights in the region and outside it. `first`: height of the first layer."""
-    lo, hi = z
+def bands(regions, rest, first, least):
+    """Ranges of Z with one layer height each: [(low, high, layer height, number of the region or None)], from the plate to the
+    last region. `regions`: [(low, high, layer height)], lowest first. Layers end exactly at the start of each region, if thinner
+    layers before it can do that. A region can become larger than asked for: down to the plate or to the region before it,
+    and up to the end of its last layer. `rest`: layer height outside the regions. `first`: height of the first layer."""
     out, at = [], 0.0
-    for n, h in (spread(lo - first, rest, least) or []) if lo > first + 1e-6 else []:
-        end = (at or first) + n * h
-        out.append((at, end, h, False))
-        at = end
-    start = at or first
-    if hi < TOP:
-        hi = start + max(0, math.ceil((hi - start) / height - 1e-6)) * height
-    return [tuple(round(x, 5) for x in b[:3]) + (b[3],) for b in out + [(at, hi, height, True)]]
+    for i, (lo, hi, height) in enumerate(regions):
+        gap = lo - (at or first)
+        for n, h in (spread(gap, rest, least) or []) if gap > 1e-6 else []:
+            end = (at or first) + n * h
+            out.append((at, end, h, None))
+            at = end
+        start = at or first
+        if i and hi <= start + 1e-6:
+            raise Failed(f'the region from {mm((lo, hi))} has no place: the last layer of the region before it ends at {start:g} mm')
+        if hi < TOP:
+            hi = start + max(0, math.ceil((hi - start) / height - 1e-6)) * height
+        out.append((at, hi, height, i))
+        at = hi
+    return [tuple(round(x, 5) for x in b[:3]) + (b[3],) for b in out]
 
 
 class Fit:
-    """A lock, and the region of this model that it applies to."""
+    """One region of this model, and the lock that applies to it."""
 
     def __init__(self, lock, z, name='the lock'):
         self.lock, self.z, self.name = lock, z, name
+        self.height = num(lock['region']['layer_height'])
 
     def key(self):
         """What the result depends on, for the cache."""
@@ -209,58 +231,96 @@ class Fit:
             return f"{self.name} is for the {self.lock['hotend']:g} mm hot end"
         known = [f['filament_settings_id'] for f in self.lock['filaments']]
         for p in presets:
-            if p not in known:
+            if known and p not in known:
                 return f"{self.name} is for {' and '.join(known)}, not for {p}"
 
+
+def apart(fits):
+    """The regions from low to high. Raises Failed if two of them cannot be in one print."""
+    fits = sorted(fits, key=lambda f: f.z)
+    for a, b in zip(fits, fits[1:]):
+        if b.z[0] < a.z[1] - 1e-6:
+            raise Failed(f'the regions {mm(a.z)} and {mm(b.z)} overlap. Regions must be at different heights')
+    return fits
+
+
+def agree(fits):
+    """Raises Failed if two locks need different values of a setting that the slicer has only once."""
+    has = {}
+    for f in fits:
+        for k, v in {**f.lock['whole_print'], 'hotend': f.lock['hotend']}.items():
+            name, other = has.setdefault(k, (f.name, v))
+            if not same(v, other):
+                raise Failed(f'{name} needs {k} = {other}, and {f.name} needs {v}. There is only one value for the full print')
+
+
+class Plan:
+    """All regions of a print that have their own settings."""
+
+    def __init__(self, fits):
+        self.fits = apart(fits); agree(self.fits)
+
+    def key(self):
+        return [f.key() for f in self.fits]
+
+    def refuse(self, nozzle, presets):
+        return next((why for f in self.fits if (why := f.refuse(nozzle, presets))), None)
+
     def bands(self, rest, first, least):
-        return bands(self.z, num(self.lock['region']['layer_height']), rest, first, least)
+        return bands([(*f.z, f.height) for f in self.fits], rest, first, least)
+
+    def lowest(self, b):
+        """The region that has the first layer, or None. `b`: from `bands`."""
+        return None if b[0][3] is None else self.fits[b[0][3]]
 
     def settings(self, project, cfg, rest):
-        """What to change in a project with layers of `rest` mm outside the region, as `make_3mf` takes it."""
-        h = num(self.lock['region']['layer_height'])
+        """What to change in a project with layers of `rest` mm outside the regions, as `make_3mf` takes it."""
         least, most = num(cfg['min_layer_height']), num(cfg['max_layer_height'])
-        if not least - 1e-6 <= h <= most + 1e-6:
-            raise Failed(f'the {h:g} mm layers of {self.name} are outside the limits of the hot end, {least:g} to {most:g} mm')
+        over = {}
+        for f in self.fits:
+            if not least - 1e-6 <= f.height <= most + 1e-6:
+                raise Failed(f'the {f.height:g} mm layers of {f.name} are outside the limits of the hot end, {least:g} to {most:g} mm')
+            over.update((k, v) for k, v in f.lock['whole_print'].items() if k in cfg)
         if num(cfg.get('raft_layers', 0)):
-            raise Failed('a lock does not work with a raft, because the raft moves the model up')
-        over = {k: v for k, v in self.lock['whole_print'].items() if k in cfg}
+            raise Failed('regions with their own settings do not work with a raft, because the raft moves the model up')
         first = num(cfg['initial_layer_print_height'])
         b = self.bands(rest, first, least)
-        if b[0][3]:                 # the region includes the first layer
-            over.update((k, v) for k, v in self.lock['first_layer'].items() if k in cfg)
+        if low := self.lowest(b):
+            over.update((k, v) for k, v in low.lock['first_layer'].items() if k in cfg)
             b = self.bands(rest, num(over.get('initial_layer_print_height', first)), least)
         with zipfile.ZipFile(project) as f:
             for n, what in ('Metadata/layer_config_ranges.xml', b'<range'), ('Metadata/layer_heights_profile.txt', b'|'):
                 if n in f.namelist() and what in f.read(n):
-                    raise Failed('the project has its own layer heights for some parts of the model. Remove them to use a lock')
+                    raise Failed('the project has its own layer heights for some parts of the model. Remove them to use --region')
             model = f.read('3D/3dmodel.model').decode('utf-8', 'replace')
         objects = len(set(re.findall(r'<item\b[^>]*\bobjectid="(\d+)"', model))) or 1
         root = ET.Element('objects')
         for i in range(objects):
             o = ET.SubElement(root, 'object', id=str(i + 1))
-            for lo, hi, height, locked in b:
+            for lo, hi, height, n in b:
                 r = ET.SubElement(o, 'range', min_z=f'{lo:.5f}', max_z=f'{hi:.5f}')
-                own = {k: v for k, v in self.lock['region'].items() if k in cfg} if locked else {}
+                own = {k: v for k, v in self.fits[n].lock['region'].items() if k in cfg} if n is not None else {}
                 for k, v in {'extruder': '0', **own, 'layer_height': f'{height:.5g}'}.items():
                     ET.SubElement(r, 'option', opt_key=k).text = v
         over['__files'] = {'Metadata/layer_config_ranges.xml': '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding='unicode')}
         return over
 
     def overrides(self, project):
-        """Warnings about parts of the model with their own values, which win over the lock."""
+        """Warnings about parts of the model with their own values, which win over the regions."""
+        whole, band = ({k for f in self.fits for k in f.lock[part]} for part in ('whole_print', 'region'))
         out = set()
         with zipfile.ZipFile(project) as f:
             if 'Metadata/model_settings.config' not in f.namelist():
                 return []
             root = ET.fromstring(f.read('Metadata/model_settings.config'))
         for o in root.iter('object'):
-            out |= {m.get('key') for m in o.findall('metadata')} & set(self.lock['whole_print'])
+            out |= {m.get('key') for m in o.findall('metadata')} & whole
             for p in o.iter('part'):
-                out |= {m.get('key') for m in p.findall('metadata')} & (set(self.lock['whole_print']) | set(self.lock['region']))
-        return [f"a part of the model has its own {', '.join(sorted(out))}, which wins over {self.name}"] if out else []
+                out |= {m.get('key') for m in p.findall('metadata')} & (whole | band)
+        return [f"a part of the model has its own {', '.join(sorted(out))}, which wins over {' and '.join(f.name for f in self.fits)}"] if out else []
 
     def rewrite(self, path):
-        """Set the accelerations of the region in sliced G-code, and check that the slicer did what the lock says."""
+        """Set the accelerations of the regions in sliced G-code, and check that the slicer did what the locks say."""
         with open(path, encoding='utf-8', errors='replace', newline='') as f:
             lines = f.read().split('\n')
         out, problem = self.edit(lines)
@@ -273,25 +333,31 @@ class Fit:
         """(new lines, what is wrong or None)"""
         c = header(lines)
         b = self.bands(num(c['layer_height']), num(c['initial_layer_print_height']), num(c['min_layer_height']))
-        lo, hi, h, _ = b[-1]
-        for where in (('whole_print', 'first_layer') if len(b) == 1 else ('whole_print',)):
-            for k, v in self.lock[where].items():
+        low = self.lowest(b)
+        for f in self.fits:
+            for k, v in {**f.lock['whole_print'], **(f.lock['first_layer'] if f is low else {})}.items():
                 if k in c and not same(c[k], v):
-                    return lines, f'the print has {k} = {c[k]}, but {self.name} needs {v}'
-        for s in spools(lines, c):
-            near = [f for f in self.lock['filaments'] if f['filament_settings_id'] == s['filament_settings_id']]
-            bad = [{k: (f[k], s[k]) for k in f if k in s and not same(f[k], s[k])} for f in near]
-            if not near or all(bad):
-                return lines, f"{s['filament_settings_id']} is not the filament of {self.name}" + (
-                    ': ' + ', '.join(f'{k} {b}, not {a}' for k, (a, b) in bad[0].items()) if near else '')
+                    return lines, f'the print has {k} = {c[k]}, but {f.name} needs {v}'
+            for s in spools(lines, c) if f.lock['filaments'] else []:
+                near = [x for x in f.lock['filaments'] if x['filament_settings_id'] == s['filament_settings_id']]
+                bad = [{k: (x[k], s[k]) for k in x if k in s and not same(x[k], s[k])} for x in near]
+                if not near or all(bad):
+                    return lines, f"{s['filament_settings_id']} is not the filament of {f.name}" + (
+                        ': ' + ', '.join(f'{k} {b}, not {a}' for k, (a, b) in bad[0].items()) if near else '')
         most = num(c.get('machine_max_acceleration_extruding', 'inf'))
         of = lambda d, first: {r: accel({**c, **d}, r, first) for r in ROLES}
         was = {f: of({}, f) for f in (True, False)}
-        new = {f: of({**self.lock['acceleration'], **(self.lock['first_layer'] if len(b) == 1 else {})}, f) for f in (True, False)}
-        if max(v for d in new.values() for v in d.values()) > most:
-            return lines, f'{self.name} has an acceleration above the {most:g} mm/s² of the printer'
+        now, marks = {}, []         # for each region its range, and the accelerations it must have
+        for lo, hi, _, n in (x for x in b if x[3] is not None):
+            f = self.fits[n]
+            new = {k: of({**f.lock['acceleration'], **(f.lock['first_layer'] if f is low else {})}, k) for k in (True, False)}
+            if max(v for d in new.values() for v in d.values()) > most:
+                return lines, f'{f.name} has an acceleration above the {most:g} mm/s² of the printer'
+            now[n] = (lo, hi, new)
+            full = {**whole(lines, c), **{k: v for k, v in f.lock.items() if v and k != 'measured'}}    # a goal does not say everything
+            marks.append(MARK + json.dumps({'z': [lo, hi], 'lock': full}, separators=(',', ':')))
 
-        out, first, inside, feature, role, walls = [], True, False, '', '', 0
+        out, first, inside, feature, role, walls = [], True, None, '', '', dict.fromkeys(now, 0)
         slicer = given = None       # acceleration that the slicer wants now, and the one in our file
         height = layers = 0
         for l in lines:
@@ -300,32 +366,33 @@ class Fit:
                     layers += 1; first = layers == 1
                 elif l.startswith('; Z_HEIGHT:'):
                     z = float(l[11:])
-                    inside = lo + 1e-3 < z <= hi + 1e-3
+                    inside = next((n for n, (lo, hi, _) in now.items() if lo + 1e-3 < z <= hi + 1e-3), None)
                 elif l.startswith('; LAYER_HEIGHT:'):
                     height = float(l[15:])
                 elif l.startswith('; FEATURE:'):
                     feature = l[10:].strip(); role = kind(feature)
                 elif l.startswith('; CONFIG_BLOCK_END'):
-                    l += '\n' + MARK + json.dumps({'z': [lo, hi], 'lock': {k: v for k, v in self.lock.items() if k != 'measured'}}, separators=(',', ':'))
+                    l = '\n'.join([l] + marks)
                 out.append(l)
                 continue
             if m := re.match(r'M204 S([\d.]+)', l):
                 slicer = float(m[1])
-                if inside:
+                if inside is not None:
                     continue        # written again before the next move, with the value it must have
                 given = slicer
             elif slicer is not None and re.match(r'G[123] .*[XY]', l):
                 want = slicer
-                if inside and role and re.search(r'E-?[.\d]', l) and slicer == was[first][role]:
-                    want = new[first][role]
+                if inside is not None and role and re.search(r'E-?[.\d]', l) and slicer == was[first][role]:
+                    f, want = self.fits[inside], now[inside][2][first][role]
                     if feature == 'Outer wall':
-                        walls += 1
-                        if not first and abs(height - h) > 0.002:
-                            return lines, f'the slicer made a layer of {height:g} mm at {z:g} mm, but {self.name} needs {h:g} mm'
+                        walls[inside] += 1
+                        if not first and abs(height - f.height) > 0.002:
+                            return lines, f'the slicer made a layer of {height:g} mm at {z:g} mm, but {f.name} needs {f.height:g} mm'
                 if want != given:
                     out.append(f'M204 S{want:g}'); given = want
             out.append(l)
-        return out, None if walls else f'the model has no walls from {mm((lo, hi))}, where {self.name} must apply'
+        empty = next((n for n, count in walls.items() if not count), None)
+        return out, None if empty is None else f'the model has no walls from {mm(now[empty][:2])}, where {self.fits[empty].name} must apply'
 
 
 def same(a, b):

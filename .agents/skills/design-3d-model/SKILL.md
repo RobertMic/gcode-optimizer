@@ -117,7 +117,7 @@ Before you slice the full part, agree with the user on the order of strength, qu
 A functional part usually needs strength first. Do not choose a faster setting only because the test fit used it.
 Then follow `.agents/skills/optimize-3d-print/SKILL.md` with `projects/NAME.3mf`.
 
-If a test piece fits, give the region of the fit the same settings with a lock: `--lock`, section 3 of the optimize-3d-print skill.
+If a test piece fits, give the region of the fit the same settings with a lock: `--region`, section 3 of the optimize-3d-print skill.
 The rest of the part can then have other settings. Write the heights of the fit surface above the plate, in the print position, in
 your hand-over, for the test piece and for the part. Keep the finished file of the test piece: the lock comes from it.
 

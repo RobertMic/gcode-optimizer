@@ -60,5 +60,10 @@ Back to [FINDINGS.md](../FINDINGS.md).
 
   Sizes are from `measure.py` on the G-code. The distance between the pins was 33.80 mm in all three. Speed, acceleration, fan and layer time
   of the walls in the region were equal to the earlier print. Part of the time saved comes from less infill and fewer walls below the region.
+- Several regions (2026-12-20): `layer_config_ranges.xml` takes any number of ranges for each object. `--region` writes all of them, and one
+  `; fit_lock = ` line for each region into the G-code. A region from sliders gets all settings that a range accepts, not only the ones that the
+  search changed. If not, values of the rest, such as the infill pattern, would apply in it.
+- Not examined: what a region with 100% infill does directly above sparse infill (its first layer has gaps below it), and how visible the
+  line is where the layer height changes.
 - The same look found a gap: the earlier print had a brim and the new one had none, and nothing said so. `lock.py` now stores `brim`, and the
   report warns. It does not force a brim, because a test piece and a part can need different ones.

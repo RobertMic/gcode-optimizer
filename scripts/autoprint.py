@@ -35,9 +35,13 @@ what is on the printer, and swaps
   --filaments WHAT   printer   what is loaded (default)
                      project   the filaments the project was made with, loaded or not
   --filament NAME    one Bambu Studio preset for everything, loaded or not, e.g. "PolySonic PLA"
-  --lock FILE        give one region of the model the exact settings of an earlier print, so that it fits the same. Make
-                     the file with lock.py save. The sliders decide the rest. A different hot end or filament stops the run
-  --lock-z LOW:HIGH  the region for --lock, in mm above the plate, e.g. 3:12 or 3: for all above 3 mm
+  --region LOW:HIGH=SOURCE
+                     own settings for the model from LOW to HIGH mm above the plate (3: is all above 3 mm). Use it one
+                     time for each region. The sliders above decide the rest. SOURCE is one of these:
+                     FILE.json       a lock from lock.py save: the exact settings of an earlier print, so that it fits
+                                     the same. A different hot end or filament stops the run
+                     quality         what matters in this region, as for --want: one or two of speed, quality, strength
+                     quality=100,strength=40   sliders for this region. The ones not named are the same as for the rest
   --keep KEYS        Bambu Studio settings of the project to leave alone, e.g. wall_loops,layer_height
 
 how wet the filament is
@@ -49,7 +53,7 @@ other
   --out DIR          output folder (default: prints/<model name>)
   --plate N          plate of a multi-plate project (default 1)
   --tries N          how many settings to slice and time (default 45, and as many again for possible swaps)
-  --time-limit SEC   stop looking for better settings after this long (default 90)
+  --time-limit SEC   stop looking for better settings after this long (default 90). A --region with sliders adds as much
   --open             open the result in Bambu Studio, unless there is a question to answer first or a colour is wrong
 
 writes
@@ -66,6 +70,7 @@ import environment
 environment.newer_python()
 import argparse, glob, hashlib, json, os, re, shlex, shutil, struct, subprocess, sys, tempfile, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from xml.sax.saxutils import quoteattr
 
 import config
@@ -340,15 +345,16 @@ class Bench:
         self.limits, self.base, self.ref, self.ref_key = {}, {}, None, ''
         self.rough = set()      # hot ends where losing much of the model's detail is put up with, as nothing better is fitted
         self.humidity = []      # arguments for gbench
-        self.lock = None        # a lock.Fit: settings that one region of the model must have
+        self.plans = {}         # {hot end: lock.Plan}: the regions of the model with their own settings
 
     def add(self, nozzle, project):
         self.projects[nozzle], self.prints[nozzle], self.cfg[nozzle] = project, fingerprint(project), read_cfg(project)
 
-    def settings(self, p):
+    def settings(self, p, body=None):
+        """`body`: this body preset, and the full model without regions."""
         c = self.cfg[p.nozzle]
         lw = lambda k: float(c[k]) if re.fullmatch(r'[\d.]+', str(c.get(k))) and float(c[k]) > 0 else 1.08 * p.nozzle
-        s = tradeoff.settings(p, lw('outer_wall_line_width'), lw('inner_wall_line_width'), min(nums(c['machine_max_speed_x'])), min(nums(c['machine_max_acceleration_x'])), self.body)
+        s = tradeoff.settings(p, lw('outer_wall_line_width'), lw('inner_wall_line_width'), min(nums(c['machine_max_speed_x'])), min(nums(c['machine_max_acceleration_x'])), body or self.body)
         s.update(self.aids)
         if 'sparse_infill_density' in self.keep:
             if c['sparse_infill_density'] == '100%':
@@ -356,8 +362,8 @@ class Bench:
             else:
                 s.pop('sparse_infill_pattern', None)
         s = {k: v for k, v in s.items() if k not in self.keep and k in c}
-        if self.lock:
-            s.update(self.lock.settings(self.projects[p.nozzle], {**c, **s}, p.layer))
+        if not body and p.nozzle in self.plans:
+            s.update(self.plans[p.nozzle].settings(self.projects[p.nozzle], {**c, **s}, p.layer))
         return s
 
     def result(self, p, s, quality, strength, **v):
@@ -409,19 +415,25 @@ class Bench:
         cache_write(cg, src=ref)
         self.ref = cg
 
-    def one(self, p):
-        s = self.settings(p)
-        key = cache_key(7, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity, *([self.lock.key()] if self.lock else []))
+    def one(self, p, body=None):
+        """Slice and measure one point. `body`: see `settings`."""
+        plan = None if body else self.plans.get(p.nozzle)
+        try:
+            s = self.settings(p, body)
+        except Failed as e:         # the regions do not go with this hot end or layer height
+            return tradeoff.Result(p, ok=False, why=str(e))
+        key = cache_key(7, self.prints[p.nozzle], self.ref_key, s, self.plate, self.humidity, *([plan.key()] if plan else []))
         cached = os.path.join(CACHE, key + '.json')
         if os.path.exists(cached):
             with open(cached) as f:
                 return self.result(p, s, **json.load(f))
         name = f'n{p.nozzle:g}_h{p.layer:g}_f{p.finish}_b{p.body}'
+        d = os.path.join(self.work, name)
+        shutil.rmtree(d, ignore_errors=True)        # a search for a region may have failed at the same point
         try:
             g = self.slice(name, self.projects[p.nozzle], s)
-            if self.lock:
-                self.lock.rewrite(g)
-            d = os.path.join(self.work, name)
+            if plan:
+                plan.rewrite(g)
             look = ('--limits', self.limits[p.nozzle], '--ref', self.ref, '--ref-cache', self.ref + '.grid', '--raster', '--tip', str(tip_for(p.nozzle)), *self.humidity)
             if self.colours > 1:
                 g, rep, _, _ = reorder(g, d, tip_for(p.nozzle), log=lambda x: None)
@@ -642,7 +654,9 @@ class Rack:
                     aids['brim_width'] = '5'
         self.bench = Bench(self.work, job.a.plate, len(job.used) - len(self.mapping), job.a.keep, self.about,
                            job.a.body, aids)
-        self.bench.rough, self.bench.lock = job.rough, job.a.lock
+        self.bench.rough = job.rough
+        self.coarse = False     # much of the model was lost in the search for a region
+        self.goals = {}         # {(region, hot end): the best Result for the sliders of that region}
         self.bench.humidity = humidity_args(self.slot_of, self.mapping, job.a.humidity)
 
     def spool(self, i):
@@ -675,8 +689,9 @@ class Rack:
             if note and i in self.slot_of and note not in self.warn:
                 self.warn.append(note)
             names.append(name)
-        if self.job.a.lock and (why := self.job.a.lock.refuse(n, [names[i] for i in self.slot_of])):
-            raise filaments.NoFilament(why)
+        for g in self.job.a.regions:
+            if g.lock and (why := lock.Fit(g.lock, g.z, g.name).refuse(n, [names[i] for i in self.slot_of])):
+                raise filaments.NoFilament(why)
         hs = layer_heights(n)
         if 'layer_height' in self.job.a.keep:
             k = float(self.pcfg['layer_height'])
@@ -730,8 +745,30 @@ class Rack:
             raise ref_err
         return [n for n in sizes if n in self.heights]
 
+    def plan(self, sizes, tries, until):
+        """Give each hot end its regions. For a region with sliders, search as if the full model had them, and take the settings
+        of the best result. Returns the hot ends that have settings for all regions."""
+        regions = self.job.a.regions
+        new = [n for n in sizes if n not in self.bench.plans] if regions else []
+        left = [g for g in regions if not g.lock]
+        for i, g in enumerate(left if new else []):
+            say(f'  {g.name}:')
+            body, stop = tradeoff.body_preset(g.sliders, 'auto'), time.time() + (until - time.time()) / (len(left) - i + 1)
+            rs = tradeoff.search(g.sliders, {n: self.heights[n] for n in new}, lambda ps: list(self.job.ex.map(lambda p: self.bench.one(p, body), ps)),
+                                 tries, lambda: time.time() > stop, lambda s: say('    ' + s))
+            for n in new:
+                self.goals[g, n] = tradeoff.best([r for r in rs if r.point.nozzle == n], g.sliders)
+                if not self.goals[g, n]:
+                    self.coarse |= any(r.lost for r in rs if r.point.nozzle == n)
+                    self.why[n] = f'{g.name}: ' + ('; '.join(sorted({r.why for r in rs if r.point.nozzle == n and r.why})[:3]) or 'no settings passed the checks')
+            new = [n for n in new if self.goals[g, n]]
+        for n in new:
+            self.bench.plans[n] = lock.Plan([lock.Fit(g.lock or lock.goal(self.goals[g, n].settings, self.bench.cfg[n], n), g.z, g.name) for g in regions])
+        return [n for n in sizes if not regions or n in self.bench.plans]
+
     def search(self, sizes, tries, until, first=None, floor=float('-inf')):
         sizes = self.ready(sizes)
+        sizes = self.plan(sizes, tries, until) if sizes else []
         if not sizes:
             return []
         heights = {n: self.heights[n] for n in sizes}
@@ -930,13 +967,13 @@ def run(a, cfg, loaded=None):
 
         # ---- 3. the best settings for what is loaded
         say(f"{name}: speed {sliders['speed']:g}, quality {sliders['quality']:g}, strength {sliders['strength']:g}")
-        base, rack, results, left = None, None, [], lambda share: t0 + a.time_limit * share
+        base, rack, results, left = None, None, [], lambda share: t0 + a.time_limit * share * (1 + sum(not g.lock for g in a.regions))
         if pick:
             rack = Rack(job, pick, loaded['plate'], model, loaded, makeshift)
             rack.ready(dict.fromkeys(fitted + [job.own] if job.own in by_size else fitted))
             results = rack.search(fitted, a.tries, left(0.55))
             base = tradeoff.best(results, sliders)
-            if not base and any(r.lost for r in results):
+            if not base and (rack.coarse or any(r.lost for r in results)):
                 # sound, but this hot end is too coarse for the model. It is what is fitted, so make the best of it
                 say('  much of the detail is lost on this hot end; looking for the best it can do')
                 job.rough.update(fitted)
@@ -1011,8 +1048,8 @@ def run(a, cfg, loaded=None):
         bench, slot_of, mapping = rack.bench, rack.slot_of, rack.mapping
         os.makedirs(out, exist_ok=True)
         proj = os.path.join(work, 'final.3mf'); make_3mf(bench.projects[base.point.nozzle], proj, base.settings)
-        dst = os.path.join(out, name + '.gcode.3mf')
-        r = build(proj, dst, a.plate, log=lambda s: None, edit=a.lock and a.lock.rewrite)
+        dst, plan = os.path.join(out, name + '.gcode.3mf'), bench.plans.get(base.point.nozzle)
+        r = build(proj, dst, a.plate, log=lambda s: None, edit=plan and plan.rewrite)
         bad = violations(r['report'], bench.base[base.point.nozzle])
         if bad:
             os.remove(dst)
@@ -1029,7 +1066,7 @@ def run(a, cfg, loaded=None):
                     f.write(z.read(f'Metadata/plate_{a.plate}.png'))
         enough_left(dst, a.plate, {i + 1: s for i, s in slot_of.items() if s['slot'] and i + 1 not in mapping}, warn)
         c = read_cfg(proj)
-        locked = a.lock and lock_report(a.lock, r, bench.projects[base.point.nozzle], bench.cfg[base.point.nozzle], warn)
+        own = plan and region_report(rack, base.point.nozzle, r, warn)
         support = overhangs.report(scan, a.supports, c, r['report']['roles'], warn, r['gcode'])
         wet, risks = simulated(r['gcode'], work, tip_for(base.point.nozzle), bench.humidity, {i + 1: s for i, s in slot_of.items() if i + 1 not in mapping}, warn)
         regions = detail_report(base, bench.ref_nozzle, scan, warn, c)
@@ -1040,7 +1077,7 @@ def run(a, cfg, loaded=None):
             'print_file': os.path.abspath(dst), 'question': question, 'setup': now.get('setup'), 'other_hotends': others, 'before_printing': todo,
             'project_file': os.path.abspath(os.path.join(out, name + '_project.3mf')),
             'sliders': sliders, 'colour_matching': matching, 'wrong_colours': wrong, 'estimated_seconds': r['seconds'], 'with_heating_seconds': r['seconds_with_heating'], 'estimated': hm(r['seconds']), 'with_heating': hm(r['seconds_with_heating']),
-            'lock': locked, 'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
+            'regions': own, 'body': a.body, 'support': support, 'detail_regions': regions, 'risks': risks, 'lost_strokes': strokes,
             'brim_type': c.get('brim_type'), 'brim_width': c.get('brim_width'),
             'stock': hm(bench.base[stock_n]['total_s']), 'stock_means': f'{"the project" if stock_n == job.own else "Bambu"}\'s own settings on the {stock_n:g} mm hot end and the same filaments',
             'saved_percent': round(100 * (1 - r['seconds'] / bench.base[stock_n]['total_s']), 1),
@@ -1066,38 +1103,53 @@ def run(a, cfg, loaded=None):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def lock_report(fit, r, project, cfg, warn):
-    """Where the lock applies, what it changed in the rest of the print, and how well the region matches."""
+def region_report(rack, n, r, warn):
+    """Where each region is, its settings, what the locks changed in the rest of the print, and how well they match."""
+    plan, cfg = rack.bench.plans[n], rack.bench.cfg[n]
     lines = r['gcode'].decode('utf-8', 'replace').splitlines()
-    z, want = lock.embedded(lines)['z'], fit.lock
-    now = lock.seen(lines, z, r['report']['layer_times_s'])
-    warn += fit.overrides(project)
-    for k, what in ('plate', 'curr_bed_type'), ('slicer', None):
-        is_ = cfg.get(what) if what else lock.version(lines)
-        if want.get(k) != is_:
-            warn.append(f"{fit.name} was made with {want.get(k)}, this print with {is_}: the fit can be different")
-    if want.get('brim') and not lock.brim(lines):
-        warn.append(f"the print of {fit.name} had a brim, this one has none. If a corner lifts, the fit changes. For a brim use --body functional (ABS, ASA) or --body solid")
-    whole = {**want['whole_print'], **(want['first_layer'] if z[0] == 0 else {})}
-    heights = [{'from': b[0], 'to': b[1], 'layer_height': b[2], 'locked': b[3]}
-               for b in fit.bands(lock.num(lock.header(lines)['layer_height']), lock.num(lock.header(lines)['initial_layer_print_height']), lock.num(cfg['min_layer_height']))]
-    return {'name': fit.name, 'asked_z': fit.z, 'z': z, 'bands': heights, 'hotend': want['hotend'],
-            'whole_print': {k: {'from': filaments.first(cfg[k]), 'to': v} for k, v in whole.items() if k in cfg and not lock.same(filaments.first(cfg[k]), v)},
-            'measured': now, 'differences': lock.differences(want['measured'], now) if want.get('measured') else None}
+    made, head, has_brim = lock.embedded(lines), lock.header(lines), lock.brim(lines)
+    warn += plan.overrides(rack.bench.projects[n])
+    bands = plan.bands(lock.num(head['layer_height']), lock.num(head['initial_layer_print_height']), lock.num(cfg['min_layer_height']))
+    out, whole = [], {}
+    asked = {g.z: g for g in rack.job.a.regions}
+    for f, m in zip(plan.fits, made):
+        g, k, z = asked[f.z], f.lock, m['z']
+        if g.lock:
+            for key, is_ in ('plate', cfg.get('curr_bed_type')), ('slicer', lock.version(lines)):
+                if k.get(key) != is_:
+                    warn.append(f"{f.name} was made with {k.get(key)}, this print with {is_}: the fit can be different")
+            if k.get('brim') and not has_brim:
+                warn.append(f"the print of {f.name} had a brim, this one has none. If a corner lifts, the fit changes. For a brim use --body functional (ABS, ASA) or --body solid")
+            whole.update({**k['whole_print'], **(k['first_layer'] if z[0] == 0 else {})})
+        if z[0] > f.z[0] + 1e-3 or z[0] < f.z[0] - 1e-3 and f.z[0] > lock.num(head['initial_layer_print_height']):
+            warn.append(f'{f.name} starts at {z[0]:g} mm and not at {f.z[0]:g} mm: no layers fit exactly between it and what is below')
+        now, goal = lock.seen(lines, z, r['report']['layer_times_s']), rack.goals.get((g, n))
+        out.append({'name': f.name, 'source': 'lock' if g.lock else 'sliders', 'sliders': g.sliders, 'asked_z': f.z, 'z': z,
+                    'settings': {x: k['region'].get(x) for x in ('layer_height', 'wall_loops', 'sparse_infill_density', 'outer_wall_speed')},
+                    'quality_score': goal and round(100 * goal.q), 'strength_score': goal and round(100 * goal.t),
+                    'measured': now, 'differences': lock.differences(k['measured'], now) if k.get('measured') else None})
+    return {'regions': out, 'layer_height': lock.num(head['layer_height']), 'bands': [{'from': b[0], 'to': b[1], 'layer_height': b[2], 'region': b[3]} for b in bands],
+            'whole_print': {k: {'from': filaments.first(cfg[k]), 'to': v} for k, v in whole.items() if k in cfg and not lock.same(filaments.first(cfg[k]), v)}}
 
 
-def lock_md(k):
-    """The lock, for the report."""
-    o = ['## Locked settings', '', f"From {lock.mm(k['z'])}, the print has the settings of {k['name']}. The sliders decide the rest.", '', lock.text(k['measured']).replace('  ', '- '), '']
-    odd = [b for b in k['bands'] if not b['locked']][1:]
+def region_md(k):
+    """The regions, for the report."""
+    o = ['## Regions with their own settings', '', 'The sliders of the print decide the rest.', '']
+    for g in k['regions']:
+        s = g['settings']
+        o += [f"### {lock.mm(g['z'])}: {g['name']}", '', f"{s['layer_height']} mm layers, {s['wall_loops']} walls, {s['sparse_infill_density']} infill. In the G-code:", '',
+              lock.text(g['measured']).replace('  ', '- '), '']
+        if g['source'] == 'sliders':
+            o += [f"If the full model had these settings: quality {g['quality_score']}, strength {g['strength_score']}.", '']
+        elif g['differences'] is None:
+            o += ['The lock does not say what its print really did (save it with --z), so nothing is compared.', '']
+        else:
+            o += ['Different from the print that the lock came from:', ''] + [f'- {d}' for d in g['differences']] + [''] if g['differences'] else ['The region does the same as the print that the lock came from.', '']
+    odd = [b for b in k['bands'] if b['region'] is None and not lock.same(b['layer_height'], k['layer_height'])]
     o += [f"The layers from {b['from']:g} to {b['to']:g} mm are {b['layer_height']:g} mm, so that a layer ends exactly where the region starts." for b in odd] + [''] * bool(odd)
     if k['whole_print']:
         o += ['Bambu Studio has only one value for these, so they apply to the full print: ' + ', '.join(f"{n} {v['to']} (was {v['from']})" for n, v in k['whole_print'].items()) + '.', '']
-    if k['differences'] is None:
-        o += ['The lock does not say what its print really did (save it with --z), so nothing is compared.', '']
-    else:
-        o += ['Different from the print that the lock came from:', ''] + [f'- {d}' for d in k['differences']] + [''] if k['differences'] else ['The region does the same as the print that the lock came from.', '']
-    return o + ['Print the G-code file. If you slice the project file again, the region loses its accelerations.', '']
+    return o + ['Print the G-code file. If you slice the project file again, the regions lose their accelerations.', '']
 
 
 def changes_from(now, loaded, use, cfg):
@@ -1148,8 +1200,8 @@ def markdown(r, name):
     support = r['support']
     where = 'plate only' if support['plate_only'] else 'everywhere'
     active = f"{support['type']} ({where})" if support['enabled'] else 'off'
-    if r['lock']:
-        o += lock_md(r['lock'])
+    if r['regions']:
+        o += region_md(r['regions'])
     o += ['## Supports', '', f"Scan recommendation: {support['recommendation']}. Setting: {active}. "
           f"Support in the sliced paths: {support['volume_mm3']:g} mm³.", '']
     for region in support['regions'][:8]:
@@ -1189,6 +1241,36 @@ def markdown(r, name):
     return '\n'.join(o) + '\n'
 
 
+@dataclass(eq=False)
+class Region:
+    """A part of the model with its own settings: from a lock, or from sliders."""
+    z: tuple
+    name: str
+    lock: dict = None
+    sliders: dict = None
+
+
+def region(text, sliders):
+    """'3:12=FILE.json', '3:12=quality' or '3:12=quality=100,speed=0'. `sliders`: of the print, for the ones not named."""
+    z, _, source = text.partition('=')
+    z, source = lock.zrange(z), source.strip()
+    if source.lower().endswith('.json'):
+        return Region(z, f'the lock {os.path.basename(source)}', lock=lock.load(source))
+    try:
+        if '=' not in source:
+            own = tradeoff.want(source)
+        else:
+            own = {k.strip().lower(): v for k, _, v in (x.partition('=') for x in source.split(','))}
+            if bad := [k for k in own if k not in tradeoff.SLIDERS]:
+                raise ValueError(f"{', '.join(bad)} is not a slider; pick from {', '.join(tradeoff.SLIDERS)}")
+            own = {**sliders, **{k: config.slider(k, float(v)) for k, v in own.items()}}
+    except (ValueError, config.ConfigError) as e:
+        raise Failed(f'--region {text}: {e}. Write LOW:HIGH=FILE.json, LOW:HIGH=quality or LOW:HIGH=quality=100,strength=40') from None
+    if max(own.values()) == 0:
+        raise Failed(f'--region {text}: all three sliders are 0; say what matters')
+    return Region(z, 'the region for ' + ', '.join(f'{k} {v:g}' for k, v in own.items()), sliders=own)
+
+
 def arguments(argv, cfg):
     ap = argparse.ArgumentParser(add_help=False, usage='python3 scripts/autoprint.py MODEL [options]; --help explains them')
     ap.add_argument('model', nargs='+'); ap.add_argument('--out')
@@ -1203,7 +1285,7 @@ def arguments(argv, cfg):
     ap.add_argument('--humidity', action='append', default=[])
     ap.add_argument('--keep', default=''); ap.add_argument('--plate', type=int, default=1)
     ap.add_argument('--tries', type=int, default=45); ap.add_argument('--time-limit', type=float, default=90, help='stop looking for better settings after this many seconds')
-    ap.add_argument('--open', action='store_true'); ap.add_argument('--lock'); ap.add_argument('--lock-z')
+    ap.add_argument('--open', action='store_true'); ap.add_argument('--region', action='append', default=[])
     a = ap.parse_args(argv)
     a.argv = list(argv)
     a.keep = [k.strip() for k in a.keep.split(',') if k.strip()]
@@ -1224,9 +1306,9 @@ def arguments(argv, cfg):
     if max(a.sliders.values()) == 0:
         raise Failed('all three sliders are 0; say what matters')
     a.body = tradeoff.body_preset(a.sliders, a.body)
-    if bool(a.lock) != bool(a.lock_z):
-        raise Failed('--lock FILE and --lock-z LOW:HIGH go together: the lock has the settings, the range says where')
-    a.lock = lock.Fit(lock.load(a.lock), lock.zrange(a.lock_z), f'the lock {os.path.basename(a.lock)}') if a.lock else None
+    a.regions = [region(t, a.sliders) for t in a.region]
+    lock.apart(a.regions)
+    lock.agree([g for g in a.regions if g.lock])
     return a
 
 

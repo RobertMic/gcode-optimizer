@@ -150,4 +150,19 @@ mod tests {
         assert_eq!(read("; printer_model = Bambu Lab X1 Carbon\n").unwrap().printer().name, first().name);
         assert_eq!(read("").unwrap().printer().name, first().name);
     }
+
+    #[test]
+    fn settings_cannot_make_a_limit_looser() {
+        let read = |s: &str| Limits::from_config(&EmbeddedConfig::parse(&format!("; CONFIG_BLOCK_START\n; nozzle_diameter = 0.4\n{s}; CONFIG_BLOCK_END\n"))).unwrap();
+        let usual = read("");
+        assert!(usual.differences.is_empty(), "{:?}", usual.differences);
+        let loose = read("; machine_max_speed_x = 900\n; machine_max_acceleration_travel = 90000\n; max_layer_height = 0.5\n; min_layer_height = 0.01\n; printable_height = 400\n; extruder_clearance_max_radius = 10\n; nozzle_temperature_range_high = 350\n");
+        assert_eq!(loose.max_speed, usual.max_speed);
+        assert_eq!((loose.max_accel_travel, loose.max_layer_height, loose.min_layer_height), (usual.max_accel_travel, usual.max_layer_height, usual.min_layer_height));
+        assert_eq!((loose.space.size, loose.head_radius, loose.nozzle_temp_high[0]), (usual.space.size, usual.head_radius, 300.0));
+        assert_eq!(loose.differences.len(), 7, "{:?}", loose.differences);
+        let strict = read("; machine_max_speed_x = 200\n; nozzle_temperature_range_high = 230\n");
+        assert_eq!((strict.max_speed[0], strict.nozzle_temp_high[0]), (200.0, 230.0));
+        assert_eq!(strict.differences, ["largest speed of X (mm/s): 200 in the settings, 500 in the data of the printer; 200 applies"]);
+    }
 }

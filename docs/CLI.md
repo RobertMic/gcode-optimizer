@@ -195,7 +195,8 @@ confidence. `materials` in the JSON shows for each filament the file, the `humid
 
 `printers/` has one file for each type of printer: print volume, clearances, speeds, hot ends, heating, enclosure, plates and the names
 of its profiles, each group with its source. `gbench` and `gopt` take the printer from the G-code (`printer_model`), the Python scripts
-take it from `[printer] model` in `config.toml`. A printer without a file is an error. To add a printer, write its file and add the
+take it from `[printer] model` in `config.toml`. A printer without a file is an error.
+The settings in the G-code can make a limit of the printer stricter, never looser; `warnings` in the report names each difference. To add a printer, write its file and add the
 file to `FILES` in `verifier/src/printers.rs`.
 
 | Option | Meaning |

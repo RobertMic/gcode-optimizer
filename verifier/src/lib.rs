@@ -42,8 +42,8 @@ pub use scores::{scores, Scores};
 pub fn load_limits(path: &std::path::Path) -> std::io::Result<Limits> {
     let text = std::fs::read_to_string(path)?;
     if path.extension().map(|e| e == "json").unwrap_or(false) {
-        let l: Limits = serde_json::from_str(&text).map_err(std::io::Error::other)?;
-        printers::find(&l.printer).map(|_| l).map_err(std::io::Error::other)
+        let mut l: Limits = serde_json::from_str(&text).map_err(std::io::Error::other)?;
+        l.keep_to_the_printer().map(|_| l).map_err(std::io::Error::other)
     } else {
         Limits::from_config(&EmbeddedConfig::parse(&text)).map_err(std::io::Error::other)
     }

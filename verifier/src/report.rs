@@ -327,7 +327,7 @@ pub fn analyze(text: &str, lim: &Limits, o: &AnalyzeOptions) -> Analysis {
         layer_times_s: layer_t,
         layer_travel_s: layer_tr,
         raster: rstats,
-        warnings: prog.warnings.clone(),
+        warnings: prog.warnings.iter().chain(&lim.differences).cloned().collect(),
     };
     Analysis { program: prog, timing, report, grid, bbox }
 }

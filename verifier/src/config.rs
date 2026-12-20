@@ -113,6 +113,9 @@ pub struct Limits {
     /// Name of the printer, as in `printers/`.
     #[serde(default = "usual")]
     pub printer: String,
+    /// Where the settings and the data of the printer do not agree. The stricter value applies.
+    #[serde(skip)]
+    pub differences: Vec<String>,
 }
 
 fn usual() -> String {
@@ -183,6 +186,14 @@ impl Space {
     }
 }
 
+fn stricter(found: &mut Vec<String>, name: &str, value: &mut f64, printer: f64, pick: fn(f64, f64) -> f64) {
+    if (*value - printer).abs() > 1e-6 {
+        let used = pick(*value, printer);
+        found.push(format!("{name}: {value} in the settings, {printer} in the data of the printer; {used} applies"));
+        *value = used;
+    }
+}
+
 impl Limits {
     /// This printer with this nozzle (mm) and Bambu PLA Basic.
     pub fn of(p: &Printer, nozzle: f64) -> Self {
@@ -208,6 +219,7 @@ impl Limits {
             max_layer_height,
             space: Space::of(p),
             printer: p.name.clone(),
+            differences: Vec::new(),
             colors: vec!["#F7F7F5".into(), "#171717".into(), "#D8292F".into(), "#777C80".into()],
         }
     }
@@ -268,7 +280,41 @@ impl Limits {
         if !cols.is_empty() {
             l.colors = cols;
         }
+        l.keep_to_the_printer()?;
         Ok(l)
+    }
+
+    /// The settings can make a limit of the printer stricter, never looser. Each difference goes into the report.
+    pub fn keep_to_the_printer(&mut self) -> Result<(), String> {
+        let d = Self::of(printers::find(&self.printer)?, self.nozzle_diameter);
+        let hottest = self.printer().temperatures.nozzle;
+        let mut found = Vec::new();
+        let mut most = |name: &str, value: &mut f64, printer: f64| stricter(&mut found, name, value, printer, f64::min);
+        for (i, axis) in ["X", "Y", "Z", "E"].iter().enumerate() {
+            most(&format!("largest speed of {axis} (mm/s)"), &mut self.max_speed[i], d.max_speed[i]);
+            most(&format!("largest acceleration of {axis} (mm/s²)"), &mut self.max_accel[i], d.max_accel[i]);
+            most(&format!("largest jerk of {axis} (mm/s)"), &mut self.max_jerk[i], d.max_jerk[i]);
+        }
+        most("largest acceleration with plastic (mm/s²)", &mut self.max_accel_extruding, d.max_accel_extruding);
+        most("largest acceleration of a retraction (mm/s²)", &mut self.max_accel_retracting, d.max_accel_retracting);
+        most("largest acceleration of a travel (mm/s²)", &mut self.max_accel_travel, d.max_accel_travel);
+        for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+            most(&format!("largest {axis} (mm)"), &mut self.space.size[i], d.space.size[i]);
+        }
+        most("thickest layer (mm)", &mut self.max_layer_height, d.max_layer_height);
+        most("height of the rods (mm)", &mut self.space.rod_height, d.space.rod_height);
+        most("height of the lid (mm)", &mut self.space.lid_height, d.space.lid_height);
+        most("height of the nozzle (mm)", &mut self.nozzle_height, d.nozzle_height);
+        let mut least = |name: &str, value: &mut f64, printer: f64| stricter(&mut found, name, value, printer, f64::max);
+        least("thinnest layer (mm)", &mut self.min_layer_height, d.min_layer_height);
+        least("distance of the rods (mm)", &mut self.space.rod_distance, d.space.rod_distance);
+        least("radius of the toolhead (mm)", &mut self.head_radius, d.head_radius);
+        // the range of a filament is its own value: a lower one is no difference
+        for (i, t) in self.nozzle_temp_high.iter_mut().enumerate().filter(|(_, t)| **t > hottest) {
+            stricter(&mut found, &format!("hottest nozzle for filament {} (°C)", i + 1), t, hottest, f64::min);
+        }
+        self.differences = found;
+        Ok(())
     }
 
     fn pick(v: &[f64], tool: i32, d: f64) -> f64 {

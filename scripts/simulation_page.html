@@ -107,7 +107,7 @@ const num = (v, d) => v.toFixed(d).replace('-', '\u2212')
 const clock = s => { s = Math.round(s); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` }
 const MODES = {
   temperature: {label: 'Temperature', what: 'Temperature of the plastic below, when the bead comes', chart: 'Mean temperature below the new beads of each layer', unit: '°C', digits: 0,
-    low: Math.floor(H.air_c), high: L.temperature, limit: L.temperature, over: 'too soft to hold the next bead', none: 'on the plate, or support'},
+    low: Math.floor(H.air_c), high: L.temperature, limit: L.temperature, over: 'too soft to hold the next bead', none: 'on or near the plate, or support'},
   lift: {label: 'Movement', what: 'How far the plastic is up at the end of the print', chart: 'Largest movement up in each layer', unit: 'mm', digits: 2,
     low: 0, high: L.lift, limit: L.lift, over: 'a person can see it, or the nozzle can touch it', none: 'not calculated'},
   wall: {label: 'Uneven walls', what: 'How far the visible wall can be out (+) or in (−)', chart: 'Largest error of the visible walls in each layer', unit: 'mm', digits: 2,
@@ -192,7 +192,7 @@ function series() {
     if (mode === 'filament') out.push((s + 2 < steps.length ? col.time[steps[s + 1]] : H.total_s) - col.time[steps[s]])
     else out.push(mode === 'temperature' ? (weight ? sum / weight * col.temperature.unit : NaN) : most * col[mode].unit)
   }
-  if (mode === 'filament' && out.length > 1) out[out.length - 1] = NaN // the end of the print is in it
+  if (mode === 'filament') out[out.length - 1] = col.time[col.time.length - 1] - col.time[steps[out.length - 1]] // without the end of the print
   return out
 }
 
@@ -287,10 +287,12 @@ function paint() { // colours and legend
 // ---- camera ------------------------------------------------------------------------------------
 const cam = {turn: -.6, tilt: .75, far: 200, at: [0, 0, 0]}
 let eye = null
+const whole = () => cam.size * Math.max(1.3, 1.65 * $('view').clientHeight / $('view').clientWidth)
 function look(which) {
   let top = 0; for (let i = 5; i < n * 6; i += 997 * 6) top = Math.max(top, col.place[i]); top = Math.max(top, col.place[n * 6 - 1]) * .01
   cam.at = [H.box[0] / 2, H.box[1] / 2, which === 'top' ? 0 : top / 2]
-  cam.far = 1.3 * Math.max(Math.hypot(...H.box, top), 10) / Math.min(1, $('view').clientWidth / $('view').clientHeight)
+  cam.size = Math.max(Math.hypot(...H.box, top), 10)
+  cam.far = cam.fit = whole()
   if (which === 'top') [cam.turn, cam.tilt] = [0, Math.PI / 2 - 1e-3]
   if (which === 'front') [cam.turn, cam.tilt] = [0, .05]
   if (which === 'fit') [cam.turn, cam.tilt] = [-.6, .75]
@@ -453,7 +455,7 @@ $('gl').onkeydown = e => {
   const k = {ArrowLeft: () => cam.turn -= .1, ArrowRight: () => cam.turn += .1, ArrowUp: () => cam.tilt = Math.min(Math.PI / 2 - 1e-3, cam.tilt + .1), ArrowDown: () => cam.tilt = Math.max(-.3, cam.tilt - .1), '+': () => zoom(.85), '=': () => zoom(.85), '-': () => zoom(1.18)}[e.key]
   if (k) { e.preventDefault(); k(); draw() }
 }
-new ResizeObserver(() => { if (n) { strip(); draw() } }).observe($('view'))
+new ResizeObserver(() => { if (n) { if (cam.far === cam.fit) cam.far = cam.fit = whole(); strip(); draw() } }).observe($('view'))
 dark.addEventListener('change', () => { if (n) { paint(); strip(); draw() } })
 
 $('name').textContent = document.title = name

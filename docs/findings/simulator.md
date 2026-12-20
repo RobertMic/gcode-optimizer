@@ -173,6 +173,20 @@ All its results have low confidence: no print of ours has confirmed them.
 - Limits of the model: no creep, no permanent bending, support counts as joined to the part, thin walls in large blocks are too stiff.
   We did not calculate the test part of Farh and Gribniak again (it moved 6.5 mm at its ends).
 
+- **Correction (2026-12-19): the blocks stuck out of the part.** They went up to 3 mm past the right and back edges, plus a margin of 1 mm. Long blocks lift more,
+  so the lift was too large: one card gave 0.40 mm before and 0.30 mm after. Now the blocks end where the plastic ends (a test in `tests/test_page.py`).
+  The lift of the five local slices above is from before this correction.
+- **The size of the blocks matters.** The same slices with at most 2000, 8000 (used) and 24000 blocks, only shrinkage, voxels of 0.4 mm:
+
+  | Part (ABS) | 2000 | 8000 | 24000 |
+  |---|---|---|---|
+  | `card`: lift, tension (bond 0.90 MPa) | 0 mm, 0.23 MPa | 0 mm, 0.49 MPa | 0 mm, 0.79 MPa |
+  | `sag`: lift | 0.72 mm | 0.42 mm | 0.43 mm |
+  | `bar` | 0.58 mm, stays | comes loose at 9.6 mm | comes loose at 9.0 mm |
+  | a multicolour card: lift | 0.14 mm | 0.30 mm | 0.41 mm |
+
+  2000 is too coarse. The tension and the lift of thin cards still grow at 24000, so do not read them as exact. 24000 blocks need 4 to 5 times the time.
+
 ## Pressure in the nozzle, step 8 of the `accurate` mode (2026-12-19)
 
 `verifier/src/pressure.rs`. Pressure holds K · v more filament in the nozzle (K: pressure factor in s, v: filament speed). The plastic comes out at
@@ -234,3 +248,22 @@ All its results have low confidence: no print of ours has confirmed them.
 
 - Python: `scripts/autoprint.py`, `bambu.py`, `config.py`, `filaments.py`, `overhangs.py`, `polysonic.py`, `purge.py`, `represet.py`, `tradeoff.py`.
 - Rust: `verifier/src/config.rs`, `planner.rs`, `heat.rs` (chamber), `checks.rs` (rule for the rods, 33 mm), `bin/gopt.rs` (nozzle height 4.2 mm).
+
+## Page that shows the simulation, step 10 (2026-12-19)
+
+`simulate.py --page FILE.html` fills `scripts/simulation_page.html` with the data of `gbench --view` (`verifier/src/view.rs`).
+
+- **One file, no server.** A Mac app needs an installation, and a hosted page makes private models public. The page cannot load anything: its security policy is `default-src 'none'`.
+- The data are columns of small numbers (gzip, base64). A print of 167,000 beads and 377 layers gives 2.0 MB. A new layer shows in about 17 ms.
+- A bead that shares its voxel with the first layer has no temperature below it. With voxels of 0.4 mm this is all of layer 2. The page shows it as "No value".
+- When the print comes loose, the calculation stops. The plastic above has no movement, and the page says so.
+
+## Test parts, step 9 (2026-12-19)
+
+`scripts/testparts.py` writes five parts. [TEST_PARTS.md](../TEST_PARTS.md) has the predictions and what to measure. No part is printed yet.
+
+- **A file for PLA was a file for ABS.** Bambu's preset does not permit PLA on the Engineering Plate. The tool then used the loaded ABS, and only a weak note said so.
+  Now the report says `WRONG MATERIAL` and gives the reason (`swaps.why_not_asked`). Always look at the plastic in the file before you use its result.
+- `tests/run.py` finds its test files with a pattern now. Before, a new file did not run and nothing said so.
+- Predictions, 0.6 mm hot end: ABS `bar` comes loose, PLA `bar` lifts 0.11 mm. The `tower` stays soft in both plastics (157 and 125 °C below the nozzle).
+  The PLA files are for the High Temp Plate. The bond does not depend on the plate yet.

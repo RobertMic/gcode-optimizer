@@ -41,6 +41,10 @@ for project settings the user wants preserved.
 If `risks` has `short_layer_time` (R3) and the user wants to know more, offer `python3 scripts/simulate.py FILE --estimate`. Then, only
 if they agree, the same with `--here`: it uses 2 cores for up to 30 minutes and shows if the small area really stays soft. It also calculates if the part comes off the plate, sags or moves into the path of the
 nozzle. Tell the user that these movement results have low confidence: no real print has confirmed them.
+If the user wants to see the result, add `--page prints/NAME/simulation.html` and give them the file. It contains the form of the model: do not publish the page of a private model.
+
+If the report says `WRONG MATERIAL`, say this first: the file is not for the plastic that the user asked for. Give the reason from the report, and
+what they can change (plate, spool or hot end). Do not present that file as the result they asked for.
 
 If the user says that a spool was in a humid room or in a dry box, add `--humidity wet`, `dry` or a percentage, also for
 one slot (`A4=60`). Do not ask: without the option, the AMS value or 50% is used.

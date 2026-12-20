@@ -249,6 +249,17 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 The report also lists possible problems under "Possible problems": stringing, long bridges, short layers, a wet filament.
 These are estimates. They do not stop a print.
 
+To see the heat and the movement of a print, make a page and open it in a browser:
+
+```bash
+python3 scripts/simulate.py prints/NAME/NAME.gcode.3mf --here --page prints/NAME/simulation.html
+```
+
+It uses 2 cores for up to 30 minutes; `--estimate` in place of `--here` says how long. The page has the print in 3D, a slider for the layers
+and a list of the risks. It needs no internet. It contains the form of your model, so keep the page of a private model on this Mac.
+
+If the report says "WRONG MATERIAL", no loaded spool of the plastic that you asked for can be used, and the file is for another plastic.
+
 If reordering fails a check, Bambu Studio's order is used and the report says why. Check bed adhesion,
 bridges and support placement in Preview before printing.
 

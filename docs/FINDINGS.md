@@ -19,10 +19,12 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   - `accurate` mode: step 6 (heat, `scripts/simulate.py`) is done. Next is step 7: shrinkage, then gravity, then the force of the nozzle.
   - `accurate` mode: steps 6 (heat) and 7 (shrinkage, gravity, force of the nozzle) are done. Steps 8 to 12 of the spec are not started.
   - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done. Steps 9 to 12 of the spec are not started.
+  - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done, and the page (step 10).
+    Step 9: the parts and the predictions are ready in [TEST_PARTS.md](TEST_PARTS.md), but only the user can print them. ABS can be first. PLA waits for a new plate.
+    Put the measurements in its table, then correct the limits. Steps 11 and 12 of the spec are not started.
     Step 11 sends a candidate model to CI. Step 12 puts the values of the printer in one place.
-  - Print a thin card of about 180 × 65 mm in PLA, and measure if a corner lifts 0.1 mm. `accurate` gives R8 for some of these cards.
-    The limit `LIFT` is an estimate. Change it only with a measurement.
-  - Print a 5 mm tower, 30 layers, in PLA. `accurate` says that it stays soft (about 155 °C below the nozzle). The limit needs a real result.
+  - Do not change a limit (`LIFT`, the soft layer, the sag) without a measurement of a test part.
+  - The lift of thin cards still changes with the size of the blocks ([Simulator](findings/simulator.md)). Find a better block for thin parts.
   - The chamber model agrees with one ABS print without the chamber fan. Compare a PLA print with the chamber fan and a print of more than two hours, and measure the room.
   - Pressure: step 9 needs a part that shows blobs and strings, with a photo. The limits (0.05 mm) and the error of the factor (33%) are estimates.
   - Lift by plate: print the same thin PLA card on two plates and measure the corners. Then the bond can be a value of the plate and the filament, not only of the filament.
@@ -35,9 +37,6 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   - Bambu Studio has `filament_shrink` for each filament. The installed profiles leave it at 100%, so nothing corrects for ABS.
   - It needs one measured ABS part: a bar of 100 mm, pins and holes.
 - The user wants to merge `simulator-accurate` only when the `accurate` mode is complete (2026-12-19).
-- `tests/run.py` has a list of test files that a person writes by hand. A new file does not run, here or in CI, and nothing says so: this
-  occurred with `test_shape.py`. Find the files with a pattern (`tests/test_*.py`), so that each new file runs automatically. Keep the
-  classes that slice (`@helpers.ci_only`) out of `--quick`, and add a test that fails if a file does not run.
 - `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
 
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.

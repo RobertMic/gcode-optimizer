@@ -1,6 +1,6 @@
 # Print Simulator: Specification
 
-Version 0.4, draft, 2026-12-19. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 (movement of the plastic) and 8 (pressure in the nozzle) are done, but no real print has confirmed their limits. Steps 9 to 12 are not started. Results: [FINDINGS.md](FINDINGS.md).
+Version 0.4, draft, 2026-12-19. Steps 1 to 5 of section 15 (version 1, the `fast` mode) are done: the hard checks, the scores, the risks and the material files (`gbench`), the comparison of algorithms (`scripts/compare.py`), and the record of scores in CI (`tests/test_scores.py`). Step 6 (the estimate and the heat calculation, `scripts/simulate.py`) is done too. Steps 7 (movement of the plastic) and 8 (pressure in the nozzle) are done, but no real print has confirmed their limits. Step 10 (the page, `simulate.py --page`) is done. The parts of step 9 are ready ([TEST_PARTS.md](TEST_PARTS.md)), but they are not printed. Steps 11 and 12 are not started. Results: [FINDINGS.md](FINDINGS.md).
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose

@@ -41,6 +41,8 @@ Only an RFID tag proves what is in a slot. Each other name on the printer is a s
 | No tag | Nothing | Puts the slot in `unknown`. `autoprint.py` stops and tells the LLM to ask the user |
 | Empty (sensor) | Any spool | Uses no spool and says that config.toml is wrong |
 
+- When the printer is off or cannot be read, the tool uses `[loaded]` for all slots and gives a warning. The user decided this on 2026-12-20
+  ("Use my config"). The code already did it.
 - `--use A4=ID`, `--filament` and `--filaments project` do not stop.
 - The external holder has no tag reader and no sensor. Only `[loaded]` names its spool. Without an entry, it is left out with a warning,
   because an old setting there must not stop each print. This was my choice, not the user's.

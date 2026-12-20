@@ -38,7 +38,6 @@ The first experiments are in README.md; the specification of the simulator is do
   the priorities, and must not need to know about Bambu's slicer, the search or `gopt`. In one session the LLM still had to do
   these by hand. Do them in this order:
   1. Spools: the rules are built ([printer](findings/printer.md), "Which source names a spool"). Still to do:
-     - Ask the user what `[loaded]` must do when the printer is off. Now it is the fallback, with a warning.
      - The comment above `[loaded]` in config.toml still says that the printer's slots win. It was not changed, because the user had
        uncommitted values in that file, and then `./dev merge` can stop.
 

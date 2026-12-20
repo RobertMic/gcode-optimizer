@@ -41,9 +41,12 @@ two versions. It is not a load in newtons.
 ## Different goals for parts of a model
 
 Parts of a model can have their own goal. Say, for example: "the lettering on top must look good, the base must be strong, and the rest can
-be fast". The assistant finds the heights and gives each region its own sliders, or the exact settings of an earlier print (next section).
+be fast". The assistant finds the places and gives each region its own sliders, or the exact settings of an earlier print (next section).
 
-- A region is a range of heights over the full plate. Two parts at the same height have the same settings. Ranges cannot overlap.
+- A region is a shape in the model: a box, a cylinder or any closed 3D model that you draw. It can also be a range of heights over the full plate.
+  Regions can be side by side at the same height.
+- A layer has one height everywhere. If a region needs thin layers, all of the print has thin layers there. This costs time.
+- Where the side of a region goes through the model, there can be a visible line, and the part is weaker there. The report says for which regions.
 - Each region with its own sliders makes the search longer.
 - The report shows each region with its settings. No part is printed this way yet, so examine the first one well.
 
@@ -53,12 +56,12 @@ Commands: [CLI.md](CLI.md#own-settings-for-a-region---region).
 
 Pins, holes and snap fits can change when other settings print them. If an earlier print fits, a test piece or the full part, tell the
 assistant: "the pins fit, keep them the same and print the rest fast". It saves the settings of that print in a small file, the
-lock, and uses them only at the heights that you need. The sliders decide the rest.
+lock, and uses them only where you need them. The sliders decide the rest.
 
 - Keep the finished `.gcode.3mf` of the print that fits. The lock comes from it.
 - Use the same hot end, filament, plate and drying. The tool refuses another hot end or filament.
-- The lock applies to a range of heights over the full plate, not to one side of the part.
-- The report shows what is different in that range, and warns if only the earlier print had a brim.
+- The lock applies only in the shape that you give it. But the full layer gets the layer height of the lock.
+- The report shows what is different in that region, and warns if only the earlier print had a brim.
 
 Example from the G-code of an ABS part: 1h49m and not 2h46m, with the same pin sizes. No part is printed with a lock yet, so check the
 fit of the first one. Commands: [CLI.md](CLI.md#the-same-fit-again-a-lock).
@@ -245,7 +248,7 @@ Bambu Studio shows a "Customized Preset" notice for presets it does not ship, su
 | `--filaments project` | Use the project's own filaments, not what is loaded |
 | `--filament "NAME"` | One preset for everything |
 | `--keep wall_loops,layer_height` | Leave these settings of the project alone |
-| `--region 3:12=quality`, `--region 3:12=FILE.json` | Give a range of heights its own goal, or the settings of an earlier print, so that it fits the same ([how](CLI.md#own-settings-for-a-region---region)) |
+| `--region box:0,0,3,20,20,12=quality`, `--region 3:12=FILE.json` | Give a shape or a range of heights its own goal, or the settings of an earlier print, so that it fits the same ([how](CLI.md#own-settings-for-a-region---region)) |
 | `--humidity wet` | The spools were in humid air. Also `dry`, `normal`, a percentage, or one slot: `A4=60`. Without it: the percentage from the AMS, or 50% if the AMS sends none |
 | `--plate N`, `--out DIR`, `--tries N` | Which plate, where to, how many settings to try (45) |
 

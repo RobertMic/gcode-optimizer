@@ -17,6 +17,7 @@ import models
 import printer
 import printers
 import represet
+import shapes
 import faults
 from make_print import failed, gbench, slice_project, violations
 from sweep import make_3mf
@@ -375,6 +376,35 @@ class Odd(Pipeline):
         self.assertGreater(strong['strength_score'], r['strength_score'])
         # a region that the sliders made can be saved as a lock
         self.assertEqual(lock.save(g, (3, 6))['region']['layer_height'], fine['settings']['layer_height'])
+
+    def test_different_settings_at_the_same_height(self):
+        """Two equal posts on a plate. One has the fit of an earlier print, the other is for speed. The plate gets a strong disc.
+        The posts are far from the middle and above a range, where Bambu Studio ignores a modifier unless shapes.wide helps."""
+        small = helpers.write_stl(self.out('post.stl'), *helpers.box(0, 0, 0, 12, 12, 8))
+        test = run(small, '--want', 'quality', '--decline', 'all', out=self.out('o_post'), tries=2)
+        file = self.out('post.lock.json')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(lock.main(['save', test['print_file'], file, '--region', '2:6']), 0)
+        vs, fs = [], []
+        for b in (0, 0, 0, 90, 40, 4), (2, 2, 3.9, 14, 14, 16), (76, 26, 3.9, 88, 38, 16):
+            v, f = helpers.box(*b)
+            fs += [tuple(i + len(vs) for i in x) for x in f]; vs += v
+        part = helpers.write_stl(self.out('posts.stl'), vs, fs)
+        fit, disc = 'box:1,1,6,15,15,14', 'cylinder:45,20,12,0,4'
+        r = run(part, '--speed', '100', '--quality', '0', '--strength', '0', '--decline', 'all', '--region', '4:5=strength=40',
+                '--region', f'{fit}={file}', '--region', f'{disc}=speed=0,strength=100', out=self.out('o_posts'), tries=2)
+        self.check_package(r)
+        _, post, strong = r['regions']['regions']
+        want = lock.load(file)['measured']['Outer wall']
+        for what in 'layer_height', 'line_width', 'acceleration':
+            self.assertAlmostEqual(post['measured']['Outer wall'][what], want[what], 2, what)
+        g = measure.read(r['print_file'], 1)
+        kept, = [lock.where(m) for m in lock.embedded(g) if m.get('shape') == fit]
+        other = shapes.Shape('the other post', [(x + 74, y + 24, z) for x, y, z in kept.verts], kept.faces)
+        fast = lock.seen(g, other)['Outer wall']
+        self.assertAlmostEqual(fast['layer_height'], want['layer_height'], 2, 'a layer has one height')
+        self.assertGreater(fast['acceleration'], want['acceleration'])
+        self.assertGreater(int(strong['settings']['wall_loops']), int(r['walls']))
 
     def test_strength_with_kept_settings(self):
         p = self.edit('kept', dict(wall_loops='3', sparse_infill_density='21%', brim_type='no_brim'))

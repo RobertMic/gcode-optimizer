@@ -76,3 +76,25 @@ Back to [FINDINGS.md](../FINDINGS.md).
   line is where the layer height changes.
 - The same look found a gap: the earlier print had a brim and the new one had none, and nothing said so. `lock.py` now stores `brim`, and the
   report warns. It does not force a brim, because a test piece and a part can need different ones.
+
+## Regions of any shape (2026-12-20)
+
+From Bambu's source code, and from slices with version 02.08.02.61.
+
+- A shape goes in as a modifier: a mesh object, a `<component>` in the object of the model, and a `<part subtype="modifier_part">` with its settings in
+  `model_settings.config`. It carries walls, infill, widths, speeds and shells. It does not carry layer height or accelerations.
+- A modifier wins over a range of heights and over the own values of a part. Where two overlap, the later one wins.
+- **Bambu Studio ignores some modifiers when the object also has ranges of heights.** `trafo_for_bbox` in `PrintApply.cpp` moves the box of each part to
+  X0 Y0 before it looks if a modifier touches the model. The boxes are then not in the same place. A small modifier away from the middle
+  has no effect, and nothing says so. Seen with boxes around a pin in a range from 20.5 to 32 mm: without the range they worked. `shapes.wide` adds two needles of
+  0.01 mm beside the model, so that the box of the shape is larger than the model. Then all shapes worked. The user's own modifiers do not get this; the report warns.
+- The slicer cuts each layer at its middle. If a shape starts exactly there, rounding decides. `shapes.TIE` moves each shape down by 0.001 mm,
+  so that Bambu Studio and `lock.py` agree.
+- The walls of two regions are printed without a cut only if number of walls, wall speeds, widths, gap fill, bridge speed and some more are equal
+  (`Layer::has_compatible_layer_regions`, the list is `shapes.JOINED`). If not, each side gets its own closed walls along the border.
+- X and Y of the G-code are not those of the plate: add `extruder_offset` (2 mm in Y).
+- With `independent_support_layer_height`, the first `; LAYER_HEIGHT:` after `; CHANGE_LAYER` can be the distance to a layer of support. The height of the model's
+  layer comes in a second one after `; FEATURE:`.
+- **A shape that ends just inside a surface makes a bad strip.** Found in a picture of a layer: a box was 0.75 mm too narrow for a pin. The sides of the pin got their own
+  thin walls with the fast settings, and all numbers of the region still looked right. `shapes.missed` now finds this before slicing, and the report warns.
+  It looks at the sides only, not above and below the shape.

@@ -1,19 +1,24 @@
 """Keep the settings that decide a fit the same from one print to the next.
 
-usage: python3 lock.py save PRINT LOCK.json [--z LOW:HIGH] [--plate N]
-       python3 lock.py compare PRINT PRINT --z LOW:HIGH [--z LOW:HIGH] [--plate N]
+usage: python3 lock.py save PRINT LOCK.json [--region PLACE] [--plate N]
+       python3 lock.py compare PRINT PRINT --region PLACE [--region PLACE] [--plate N]
        python3 lock.py show LOCK.json
 
 save      copies the settings of a finished print into a small file, the lock. Use it in the next print with
-          autoprint.py MODEL --region LOW:HIGH=LOCK.json. The region of the next model gets these settings. The
-          sliders decide the rest. If PRINT has regions itself, save copies the settings of the region that --z is in.
+          autoprint.py MODEL --region PLACE=LOCK.json. The region of the next model gets these settings. The sliders
+          decide the rest. If PRINT has regions itself, save copies the settings of the region that PLACE is in.
 compare   shows what is different in the region: real layer height, line width, speed, acceleration, fan and layer time.
-          With two --z, the second one is for the second print.
+          With two --region, the second one is for the second print.
 show      prints a lock in a short form.
 
 PRINT     a finished .gcode.3mf or a .gcode from Bambu Studio.
---z       the region in mm above the plate. An empty side has no limit, for example --z 3: is all above 3 mm. For save, it
-          is the place of the fit surface in PRINT. The lock then also holds what the G-code really does there.
+--region  a place in the print. For save, it is the place of the fit surface. The lock then also holds what the G-code
+          really does there. --z is the same option. PLACE is one of these:
+          LOW:HIGH                   all from LOW to HIGH mm above the plate. 3: is all above 3 mm
+          box:X0,Y0,Z0,X1,Y1,Z1      a box, from its low corner to its high corner
+          cylinder:X,Y,RADIUS,Z0,Z1  a cylinder that stands up
+          FILE.stl or FILE.3mf       any closed mesh
+          X and Y are mm on the plate, from its front left corner
 --plate N plate of a multi-plate file (default 1)
 
 What a lock holds, and where it applies: docs/REGIONS_SPEC.md, section 3. A lock of a private model is private too.
@@ -21,15 +26,17 @@ Contacts nothing and slices nothing. Exit code 0, or 1 with a message.
 """
 import environment
 environment.newer_python()
-import argparse, json, math, os, re, sys, tempfile, zipfile
+import argparse, copy, json, math, os, re, sys, tempfile, zipfile
 import xml.etree.ElementTree as ET
 
 from make_print import Failed, gbench
 import measure
+import shapes
+from shapes import TOP, mm, zrange
 
 VERSION = 1
 MARK = '; fit_lock = '
-TOP = 1000.0        # above every print
+MESH = '; fit_lock_shape = '       # after a MARK: the mesh of its shape, in parts
 
 # Bambu Studio keeps these for each region, so a range of Z can have its own
 BAND = '''layer_height wall_loops detect_thin_wall outer_wall_line_width inner_wall_line_width sparse_infill_line_width
@@ -60,22 +67,6 @@ filament_shrink fan_min_speed fan_max_speed overhang_fan_speed overhang_fan_thre
 slow_down_for_layer_cooling slow_down_layer_time slow_down_min_speed no_slow_down_for_cooling_on_outwalls
 additional_cooling_fan_speed enable_pressure_advance pressure_advance'''.split()
 NOT_WALLS_OR_FILL = 'Custom', 'Prime tower', 'Brim', 'Skirt', 'Flush'
-
-
-def zrange(text):
-    """'3:12', '3:' or ':12' in mm above the plate."""
-    m = re.fullmatch(r'\s*([\d.]*)\s*:\s*([\d.]*)\s*', text)
-    try:
-        lo, hi = float(m[1] or 0), float(m[2] or TOP)
-        if not m[1] and not m[2] or lo >= hi:
-            raise ValueError
-        return lo, hi
-    except (TypeError, ValueError):
-        raise Failed(f'"{text}" is not a range of Z: write LOW:HIGH in mm, for example 3:12 or 3:') from None
-
-
-def mm(band):
-    return f'{band[0]:g} mm to ' + ('the top' if band[1] >= TOP else f'{band[1]:g} mm')
 
 
 def header(lines):
@@ -115,14 +106,22 @@ def num(v):
 
 
 def embedded(lines):
-    """The regions that a print was made with, lowest first: [{'z', 'lock'}]."""
+    """The regions that a print was made with: [{'z', 'lock', 'shape' (its name) and 'mesh', if it is not a range of Z}].
+    The later one wins where two overlap."""
     out = []
     for l in lines:
         if l.startswith(MARK):
             out.append(json.loads(l[len(MARK):]))
+        if l.startswith(MESH):
+            out[-1]['mesh'] = out[-1].get('mesh', '') + l[len(MESH):].strip()
         if l.startswith('; CHANGE_LAYER'):
             break
     return out
+
+
+def where(mark):
+    """The place of a region from `embedded`."""
+    return shapes.Shape.unpack(mark['shape'], mark['mesh']) if 'mesh' in mark else shapes.Range(mark['z'])
 
 
 def brim(lines):
@@ -138,23 +137,30 @@ def whole(lines, c):
             'whole_print': {k: c[k] for k in WHOLE if k in c}, 'brim': brim(lines)}
 
 
-def save(lines, z=None):
-    """The lock of a finished print. `z`: where its fit surface is."""
-    old = embedded(lines)
-    if z:
-        old = [o for o in old if o['z'][0] < z[1] - 1e-6 and z[0] < o['z'][1] - 1e-6]
-    if len(old) > 1 or old and z and not old[0]['z'][0] - 1e-6 <= z[0] < z[1] <= old[0]['z'][1] + 1e-6:
-        raise Failed(f"this print has regions with their own settings, {' and '.join(mm(o['z']) for o in old)}. Give a range inside one of them with --z")
-    if old:
-        lock, z = old[0]['lock'], z or tuple(old[0]['z'])
+def save(lines, at=None):
+    """The lock of a finished print. `at`: where its fit surface is, as a range of Z or a shape."""
+    old, at = embedded(lines), at and shapes.place(at)
+    if at:
+        places, found = [where(o) for o in old], set()
+        for _, _, p, inside in moves(lines, [at] + places, kind):
+            if inside(0, p):
+                found.add(next((n for n in reversed(range(len(old))) if inside(n + 1, p)), None))
+    else:
+        found = set(range(len(old)))
+    if len(found) > 1:
+        raise Failed(f"this print has regions with their own settings, {' and '.join(where(o).name for o in old)}. "
+                     'Give a place inside one of them, or outside all of them, with --region')
+    n = found.pop() if found else None
+    if n is not None:
+        lock, at = old[n]['lock'], at or where(old[n])
     else:
         lock = whole(lines, header(lines))
-        if z:
-            h, real = num(lock['region']['layer_height']), seen(lines, z).get('Outer wall')
+        if at:
+            h, real = num(lock['region']['layer_height']), seen(lines, at).get('Outer wall')
             if real and abs(real['layer_height'] - h) > 0.005:
                 raise Failed(f"the layers there are {real['layer_height']:g} mm and not the {h:g} mm of the settings. "
                              'This print has its own layer heights in some parts, which a lock cannot copy')
-    return dict(lock, measured=seen(lines, z, layer_times(lines)) if z else None)
+    return dict(lock, measured=seen(lines, at, layer_times(lines)) if at else None)
 
 
 def goal(settings, cfg, nozzle):
@@ -215,15 +221,29 @@ def bands(regions, rest, first, least):
 
 
 class Fit:
-    """One region of this model, and the lock that applies to it."""
+    """One region of this model, and the lock that applies to it.
 
-    def __init__(self, lock, z, name='the lock'):
-        self.lock, self.z, self.name = lock, z, name
-        self.height = num(lock['region']['layer_height'])
+    `z`: its range of Z. `shape`: a shapes.Shape, if the region is not all of the model there.
+    `follow(layer height)`: gives the lock of a shape that takes the layer height that the print has there anyway.
+    `region`: whatever the caller wants to find again."""
+
+    def __init__(self, lock, z, name='the lock', shape=None, follow=None, region=None):
+        self.lock, self.z, self.name, self.shape, self.follow, self.region = lock, shape.z if shape else z, name, shape, follow, region
+        self.height = None if follow else num(lock['region']['layer_height'])
+
+    def at(self, height):
+        """The same region in a print with layers of `height` outside the regions."""
+        f = copy.copy(self)
+        if f.follow:
+            f.lock = f.follow(height)
+        return f
+
+    def place(self, z=None):
+        return self.shape or shapes.Range(z or self.z)
 
     def key(self):
         """What the result depends on, for the cache."""
-        return [{k: v for k, v in self.lock.items() if k != 'measured'}, self.z]
+        return [{k: v for k, v in self.lock.items() if k != 'measured'}, self.z] + ([self.shape.key()] if self.shape else [])
 
     def refuse(self, nozzle, presets):
         """Why this hot end and these filament presets cannot give the same fit, or None."""
@@ -236,12 +256,28 @@ class Fit:
 
 
 def apart(fits):
-    """The regions from low to high. Raises Failed if two of them cannot be in one print."""
-    fits = sorted(fits, key=lambda f: f.z)
-    for a, b in zip(fits, fits[1:]):
+    """The regions in the order in which they apply, the last one on top: ranges of Z from low to high, then shapes as the user
+    gave them. Raises Failed if two of them cannot be in one print."""
+    ranges = sorted((f for f in fits if not f.shape), key=lambda f: f.z)
+    for a, b in zip(ranges, ranges[1:]):
         if b.z[0] < a.z[1] - 1e-6:
-            raise Failed(f'the regions {mm(a.z)} and {mm(b.z)} overlap. Regions must be at different heights')
-    return fits
+            raise Failed(f'the regions {mm(a.z)} and {mm(b.z)} overlap. Ranges must be at different heights. Use a shape for a part of a layer')
+    return ranges + [f for f in fits if f.shape]
+
+
+def heights(fits):
+    """Where the regions need their own layer height: [(low, high, layer height)], lowest first. A layer has one height everywhere."""
+    out, names = [], []
+    for f in sorted((f for f in fits if f.height), key=lambda f: f.z):
+        if out and f.z[0] < out[-1][1] - 1e-6:
+            lo, hi, h = out[-1]
+            if abs(h - f.height) > 1e-6:
+                raise Failed(f'{names[-1]} needs {h:g} mm layers, and {f.name} needs {f.height:g} mm layers, from {mm((f.z[0], min(hi, f.z[1])))}. '
+                             'A layer has the same height everywhere, so these regions must be at different heights')
+            out[-1] = lo, max(hi, f.z[1]), h
+        else:
+            out.append((*f.z, f.height)); names.append(f.name)
+    return out
 
 
 def agree(fits):
@@ -258,7 +294,13 @@ class Plan:
     """All regions of a print that have their own settings."""
 
     def __init__(self, fits):
-        self.fits = apart(fits); agree(self.fits)
+        self.fits = apart(fits); agree([f for f in self.fits if f.lock])
+        self.heights = heights(self.fits)
+
+    def at(self, height):
+        """The same plan for a print with layers of `height` outside the regions."""
+        there = lambda f: next((h for lo, hi, h in self.heights if lo - 1e-6 <= f.z[0] and f.z[1] <= hi + 1e-6), height)
+        return Plan([f.at(there(f)) for f in self.fits])
 
     def key(self):
         return [f.key() for f in self.fits]
@@ -267,57 +309,93 @@ class Plan:
         return next((why for f in self.fits if (why := f.refuse(nozzle, presets))), None)
 
     def bands(self, rest, first, least):
-        return bands([(*f.z, f.height) for f in self.fits], rest, first, least)
+        """(ranges of Z, each with one layer height: [(low, high, layer height, number of the region that is a range, or None)],
+        {number of the region: its real range of Z}). Layers end at the start of each region that needs its own layer height."""
+        out, real, done = [], {}, 0.0
+        for lo, hi, h, n in bands(self.heights, rest, first, least):
+            if n is None:
+                out.append((lo, hi, h, None)); continue
+            z0, z1, _ = self.heights[n]
+            start = lo or first                                             # a layer ends here
+            snap = lambda z, way: round(start + max(0, way((z - start) / h)) * h, 5)
+            at = lo
+            for i, f in enumerate(self.fits):
+                if f.height and z0 - 1e-6 <= f.z[0] and f.z[1] <= z1 + 1e-6:
+                    a = lo if f.z[0] <= max(z0, start) + 1e-6 else max(at, snap(f.z[0], round))
+                    b = hi if f.z[1] >= z1 - 1e-6 else min(hi, snap(f.z[1], lambda v: math.ceil(v - 1e-6)))
+                    real[i] = a, b
+                    if not f.shape:
+                        out += [(at, a, h, None)] * (a > at + 1e-6) + [(a, b, h, i)]
+                        at = b
+            out += [(at, hi, h, None)] * (hi > at + 1e-6)
+        return out, {**{i: f.z for i, f in enumerate(self.fits)}, **real}
 
-    def lowest(self, b):
-        """The region that has the first layer, or None. `b`: from `bands`."""
-        return None if b[0][3] is None else self.fits[b[0][3]]
+    def first_layer(self, real):
+        """First layer settings of the regions that are on the plate. `real`: from `bands`. They apply to the full first layer."""
+        out = {}
+        for n, f in enumerate(self.fits):
+            for k, v in f.lock['first_layer'].items() if f.height and real[n][0] == 0 else ():
+                name, other = out.setdefault(k, (f.name, v))
+                if not same(v, other):
+                    raise Failed(f'{name} needs {k} = {other}, and {f.name} needs {v}. There is only one value for the first layer')
+        return {k: v for k, (_, v) in out.items()}
 
-    def settings(self, project, cfg, rest):
+    def settings(self, project, cfg, rest, plate=1):
         """What to change in a project with layers of `rest` mm outside the regions, as `make_3mf` takes it."""
         least, most = num(cfg['min_layer_height']), num(cfg['max_layer_height'])
-        over = {}
+        over, files = {}, {}
         for f in self.fits:
-            if not least - 1e-6 <= f.height <= most + 1e-6:
+            if f.height and not least - 1e-6 <= f.height <= most + 1e-6:
                 raise Failed(f'the {f.height:g} mm layers of {f.name} are outside the limits of the hot end, {least:g} to {most:g} mm')
             over.update((k, v) for k, v in f.lock['whole_print'].items() if k in cfg)
-        if num(cfg.get('raft_layers', 0)):
-            raise Failed('regions with their own settings do not work with a raft, because the raft moves the model up')
         first = num(cfg['initial_layer_print_height'])
-        b = self.bands(rest, first, least)
-        if low := self.lowest(b):
-            over.update((k, v) for k, v in low.lock['first_layer'].items() if k in cfg)
-            b = self.bands(rest, num(over.get('initial_layer_print_height', first)), least)
-        with zipfile.ZipFile(project) as f:
-            for n, what in ('Metadata/layer_config_ranges.xml', b'<range'), ('Metadata/layer_heights_profile.txt', b'|'):
-                if n in f.namelist() and what in f.read(n):
-                    raise Failed('the project has its own layer heights for some parts of the model. Remove them to use --region')
-            model = f.read('3D/3dmodel.model').decode('utf-8', 'replace')
-        objects = len(set(re.findall(r'<item\b[^>]*\bobjectid="(\d+)"', model))) or 1
-        root = ET.Element('objects')
-        for i in range(objects):
-            o = ET.SubElement(root, 'object', id=str(i + 1))
-            for lo, hi, height, n in b:
-                r = ET.SubElement(o, 'range', min_z=f'{lo:.5f}', max_z=f'{hi:.5f}')
-                own = {k: v for k, v in self.fits[n].lock['region'].items() if k in cfg} if n is not None else {}
-                for k, v in {'extruder': '0', **own, 'layer_height': f'{height:.5g}'}.items():
-                    ET.SubElement(r, 'option', opt_key=k).text = v
-        over['__files'] = {'Metadata/layer_config_ranges.xml': '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding='unicode')}
+        b, real = self.bands(rest, first, least)
+        if low := {k: v for k, v in self.first_layer(real).items() if k in cfg}:
+            over.update(low)
+            b, real = self.bands(rest, num(over.get('initial_layer_print_height', first)), least)
+        own = lambda n: {k: v for k, v in self.fits[n].lock['region'].items() if k in cfg and k != 'layer_height'}
+        if b:
+            if num(cfg.get('raft_layers', 0)):
+                raise Failed('regions with their own layer height do not work with a raft, because the raft moves the model up')
+            with zipfile.ZipFile(project) as f:
+                for n, what in ('Metadata/layer_config_ranges.xml', b'<range'), ('Metadata/layer_heights_profile.txt', b'|'):
+                    if n in f.namelist() and what in f.read(n):
+                        raise Failed('the project has its own layer heights for some parts of the model. Remove them to use --region')
+                model = f.read('3D/3dmodel.model').decode('utf-8', 'replace')
+            root = ET.Element('objects')
+            for i in range(len(set(re.findall(r'<item\b[^>]*\bobjectid="(\d+)"', model))) or 1):
+                o = ET.SubElement(root, 'object', id=str(i + 1))
+                for lo, hi, height, n in b:
+                    r = ET.SubElement(o, 'range', min_z=f'{lo:.5f}', max_z=f'{hi:.5f}')
+                    for k, v in {'extruder': '0', **(own(n) if n is not None else {}), 'layer_height': f'{height:.5g}'}.items():
+                        ET.SubElement(r, 'option', opt_key=k).text = v
+            files['Metadata/layer_config_ranges.xml'] = '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding='unicode')
+        inside = [n for n, f in enumerate(self.fits) if f.shape]
+        if inside:
+            if num(cfg.get('raft_layers', 0)):
+                raise Failed('regions with a shape do not work with a raft, because the raft moves the model up')
+            files['3D/3dmodel.model'], added = shapes.placed(project, plate, shapes.bed(cfg), tuple(self.fits[n].shape for n in inside))
+            files['Metadata/model_settings.config'] = shapes.settings(project, added, [self.fits[n].shape.name for n in inside], [own(n) for n in inside])
+        over['__files'] = files
         return over
 
     def overrides(self, project):
-        """Warnings about parts of the model with their own values, which win over the regions."""
-        whole, band = ({k for f in self.fits for k in f.lock[part]} for part in ('whole_print', 'region'))
-        out = set()
+        """Warnings about parts of the model with their own values, which win over the regions. Shapes win over the parts."""
+        whole = {k for f in self.fits for k in f.lock['whole_print']}
+        band = {k for f in self.fits if not f.shape for k in f.lock['region']}
+        out, own = set(), []
         with zipfile.ZipFile(project) as f:
             if 'Metadata/model_settings.config' not in f.namelist():
                 return []
             root = ET.fromstring(f.read('Metadata/model_settings.config'))
         for o in root.iter('object'):
             out |= {m.get('key') for m in o.findall('metadata')} & whole
+            if len(self.fits) > sum(bool(f.shape) for f in self.fits) and any(p.get('subtype') == 'modifier_part' for p in o.iter('part')):
+                own.append('the model has its own modifiers. With regions from one height to another, Bambu Studio can ignore those that are '
+                           'small and not in the middle: look at them in the preview')
             for p in o.iter('part'):
                 out |= {m.get('key') for m in p.findall('metadata')} & (whole | band)
-        return [f"a part of the model has its own {', '.join(sorted(out))}, which wins over {' and '.join(f.name for f in self.fits)}"] if out else []
+        return own + [f"a part of the model has its own {', '.join(sorted(out))}, which wins over {' and '.join(f.name for f in self.fits if not f.shape or whole)}" for _ in (1,) if out]
 
     def rewrite(self, path):
         """Set the accelerations of the regions in sliced G-code, and check that the slicer did what the locks say."""
@@ -332,10 +410,13 @@ class Plan:
     def edit(self, lines):
         """(new lines, what is wrong or None)"""
         c = header(lines)
-        b = self.bands(num(c['layer_height']), num(c['initial_layer_print_height']), num(c['min_layer_height']))
-        low = self.lowest(b)
+        _, real = self.bands(num(c['layer_height']), num(c['initial_layer_print_height']), num(c['min_layer_height']))
+        low = self.first_layer(real)
+        for k, v in low.items():
+            if k in c and not same(c[k], v):
+                return lines, f'the print has {k} = {c[k]}, but the regions on the plate need {v}'
         for f in self.fits:
-            for k, v in {**f.lock['whole_print'], **(f.lock['first_layer'] if f is low else {})}.items():
+            for k, v in f.lock['whole_print'].items():
                 if k in c and not same(c[k], v):
                     return lines, f'the print has {k} = {c[k]}, but {f.name} needs {v}'
             for s in spools(lines, c) if f.lock['filaments'] else []:
@@ -347,52 +428,85 @@ class Plan:
         most = num(c.get('machine_max_acceleration_extruding', 'inf'))
         of = lambda d, first: {r: accel({**c, **d}, r, first) for r in ROLES}
         was = {f: of({}, f) for f in (True, False)}
-        now, marks = {}, []         # for each region its range, and the accelerations it must have
-        for lo, hi, _, n in (x for x in b if x[3] is not None):
-            f = self.fits[n]
-            new = {k: of({**f.lock['acceleration'], **(f.lock['first_layer'] if f is low else {})}, k) for k in (True, False)}
+        now, marks = [], []         # for each region the accelerations it must have
+        for n, f in enumerate(self.fits):
+            new = {k: of({**f.lock['acceleration'], **low}, k) for k in (True, False)}
             if max(v for d in new.values() for v in d.values()) > most:
                 return lines, f'{f.name} has an acceleration above the {most:g} mm/s² of the printer'
-            now[n] = (lo, hi, new)
+            now.append(new)
             full = {**whole(lines, c), **{k: v for k, v in f.lock.items() if v and k != 'measured'}}    # a goal does not say everything
-            marks.append(MARK + json.dumps({'z': [lo, hi], 'lock': full}, separators=(',', ':')))
+            mark = {'z': list(real[n]), 'lock': full, **({'shape': f.shape.name} if f.shape else {})}
+            marks.append(MARK + json.dumps(mark, separators=(',', ':')))
+            mesh = f.shape.pack() if f.shape else ''
+            marks += [MESH + mesh[k:k + 1000] for k in range(0, len(mesh), 1000)]
 
-        out, first, inside, feature, role, walls = [], True, None, '', '', dict.fromkeys(now, 0)
+        places = [f.place(real[n]) for n, f in enumerate(self.fits)]
+        dx, dy = offset(lines)
+        out, first, feature, role, used = [], True, '', '', [0] * len(now)
         slicer = given = None       # acceleration that the slicer wants now, and the one in our file
         height = layers = 0
+        x = y = z = 0.0
+        wipe = None                 # (the slicer's acceleration, ours) of the last printed line. A wipe goes back over it
+        here = []                   # the regions in this layer, the one on top first: [(number, place in this layer)]
+        # Bambu Studio gives a wall exactly the width that its region asks for, unless the place is too thin for it
+        asked = [num(f.lock['region'].get('outer_wall_line_width', 0)) for f in self.fits]
+        others = {num(c.get('outer_wall_line_width', 0)), *asked}
+        widths, width = [{} for _ in now], 0.0      # of each region: mm of outer wall with each width
         for l in lines:
             if l.startswith(';'):
                 if l.startswith('; CHANGE_LAYER'):
                     layers += 1; first = layers == 1
                 elif l.startswith('; Z_HEIGHT:'):
                     z = float(l[11:])
-                    inside = next((n for n, (lo, hi, _) in now.items() if lo + 1e-3 < z <= hi + 1e-3), None)
                 elif l.startswith('; LAYER_HEIGHT:'):
                     height = float(l[15:])
+                    here = [(n, cut) for n, p in reversed(list(enumerate(places))) if (cut := p.cut(z, height))]    # see `moves`
                 elif l.startswith('; FEATURE:'):
                     feature = l[10:].strip(); role = kind(feature)
+                elif l.startswith('; LINE_WIDTH:'):
+                    width = float(l[13:])
                 elif l.startswith('; CONFIG_BLOCK_END'):
                     l = '\n'.join([l] + marks)
                 out.append(l)
                 continue
             if m := re.match(r'M204 S([\d.]+)', l):
                 slicer = float(m[1])
-                if inside is not None:
+                if here:
                     continue        # written again before the next move, with the value it must have
                 given = slicer
-            elif slicer is not None and re.match(r'G[123] .*[XY]', l):
-                want = slicer
-                if inside is not None and role and re.search(r'E-?[.\d]', l) and slicer == was[first][role]:
-                    f, want = self.fits[inside], now[inside][2][first][role]
-                    if feature == 'Outer wall':
-                        walls[inside] += 1
-                        if not first and abs(height - f.height) > 0.002:
+            elif re.match(r'G[0123] .*[XY]', l):
+                w = {p[0]: float(p[1:]) for p in l.split(';')[0].split()[1:] if p[0] in 'XYIJE' and len(p) > 1}
+                nx, ny, want = w.get('X', x), w.get('Y', y), slicer
+                if w.get('E', 0) < 0 and wipe and wipe[0] == slicer:
+                    want = wipe[1]
+                elif here and role and w.get('E', 0) > 0:
+                    p = centre(measure.points(x, y, nx, ny, w.get('I', 0.0), w.get('J', 0.0), {'G2': -1, 'G3': 1}.get(l[:2], 0)), dx, dy)
+                    n = next((n for n, cut in here if cut.has(*p)), None)
+                    if n is not None:
+                        f = self.fits[n]
+                        if slicer == was[first][role]:
+                            want = now[n][first][role]
+                        used[n] += f.shape is not None or feature == 'Outer wall'
+                        if f.shape and feature == 'Outer wall' and not first:
+                            near = min(others, key=lambda o: abs(o - width))
+                            widths[n][near] = widths[n].get(near, 0) + math.dist((x, y), (nx, ny))
+                        if feature == 'Outer wall' and f.height and not first and abs(height - f.height) > 0.002:
                             return lines, f'the slicer made a layer of {height:g} mm at {z:g} mm, but {f.name} needs {f.height:g} mm'
-                if want != given:
+                x, y = nx, ny
+                if w.get('E', 0) > 0:
+                    wipe = slicer, want
+                if want != given and not l.startswith('G0'):
                     out.append(f'M204 S{want:g}'); given = want
             out.append(l)
-        empty = next((n for n, count in walls.items() if not count), None)
-        return out, None if empty is None else f'the model has no walls from {mm(now[empty][:2])}, where {self.fits[empty].name} must apply'
+        empty = next((n for n, count in enumerate(used) if not count), None)
+        if empty is None:
+            for n, found in enumerate(widths):
+                if found and asked[n] and found.get(asked[n], 0) < 0.1 * sum(found.values()):
+                    return lines, (f'Bambu Studio did not use the settings of {self.fits[n].name}: its outer walls are '
+                                   f'{max(found, key=found.get):g} mm wide, not {asked[n]:g} mm')
+            return out, None
+        return out, (f'nothing of the model is printed in the shape {places[empty].name}' if self.fits[empty].shape
+                     else f'the model has no walls from {places[empty].name}') + f', where {self.fits[empty].name} must apply'
 
 
 def same(a, b):
@@ -438,11 +552,15 @@ def layer_times(lines):
         return gbench(g, g + '.json')[0]['report']['layer_times_s']
 
 
-def seen(lines, z, times=None):
-    """What the G-code really does in the region, for each type of wall: the usual value, by length of line."""
-    lo, hi = z
-    got, role, layer, inside, x, y, time = {}, '', 0, False, 0.0, 0.0, {}
-    now = {'layer_height': 0.0, 'line_width': 0.0, 'speed': 0.0, 'acceleration': 0.0, 'fan': 0.0}
+def moves(lines, places, wanted):
+    """Each printed line of the types that `wanted(type)` takes, in the layers where one of the places is:
+    (number of the layer, {'layer_height', 'line_width', 'speed', 'acceleration', 'fan', 'role'}, points, inside).
+    inside(n, points) tells if the middle of the line is in place n."""
+    layer, x, y, cuts, top, ok = 0, 0.0, 0.0, None, None, False
+    now = {'layer_height': 0.0, 'line_width': 0.0, 'speed': 0.0, 'acceleration': 0.0, 'fan': 0.0, 'role': ''}
+    dx, dy = offset(lines)
+    def inside(n, p):
+        return bool(cuts[n]) and cuts[n].has(*centre(p, dx, dy))
     for l in lines:
         if l.startswith(';'):
             key, _, v = l[1:].partition(':')
@@ -451,13 +569,14 @@ def seen(lines, z, times=None):
                 layer += 1
             elif key == 'Z_HEIGHT':
                 top = float(v)
-                inside = lo + 1e-3 < top <= hi + 1e-3
             elif key == 'LAYER_HEIGHT':
-                now['layer_height'] = float(v)
+                # a layer with support only can be between two layers of the model. Then the first height is the distance to the
+                # layer below, and the real one comes after the type of line
+                now['layer_height'] = float(v); cuts = [p.cut(top, float(v)) for p in places]
             elif key == 'LINE_WIDTH':
                 now['line_width'] = float(v)
             elif key == 'FEATURE':
-                role = v.strip()
+                now['role'] = v.strip(); ok = wanted(now['role'])
             continue
         if l.startswith('M204') and (m := re.search(r'S([\d.]+)', l)):
             now['acceleration'] = float(m[1])
@@ -470,15 +589,34 @@ def seen(lines, z, times=None):
             if 'F' in w:
                 now['speed'] = w['F'] / 60
             nx, ny = w.get('X', x), w.get('Y', y)
-            if inside and role in ('Outer wall', 'Inner wall') and w.get('E', 0) > 0 and (nx, ny) != (x, y):
-                p = measure.points(x, y, nx, ny, w.get('I', 0.0), w.get('J', 0.0), {'G2': -1, 'G3': 1}.get(l[:2], 0))
-                length = sum(math.dist(a, b) for a, b in zip(p, p[1:]))
-                for k, v in now.items():
-                    d = got.setdefault(role, {}).setdefault(k, {})
-                    v = round(v, 3)
-                    d[v] = d.get(v, 0) + length
-                time[layer] = True
+            if ok and cuts and any(cuts) and w.get('E', 0) > 0 and (nx, ny) != (x, y):
+                yield layer, now, measure.points(x, y, nx, ny, w.get('I', 0.0), w.get('J', 0.0), {'G2': -1, 'G3': 1}.get(l[:2], 0)), inside
             x, y = nx, ny
+
+
+def offset(lines):
+    """What to add to X and Y of the G-code for the place on the plate: Bambu Studio subtracts where the nozzle is in the head."""
+    m = next((l for l in lines if l.startswith('; extruder_offset = ')), None)
+    return tuple(float(v) for v in m.split('=')[1].split(',')[0].split('x')) if m else (0.0, 0.0)
+
+
+def centre(p, dx=0.0, dy=0.0):
+    """The middle of a line from `measure.points`."""
+    a, b = p[(len(p) - 1) // 2], p[len(p) // 2]
+    return (a[0] + b[0]) / 2 + dx, (a[1] + b[1]) / 2 + dy
+
+
+def seen(lines, at, times=None):
+    """What the G-code really does in a region (a range of Z or a shape), for each type of wall: the usual value, by length of line."""
+    got, time = {}, set()
+    for layer, now, p, inside in moves(lines, [shapes.place(at)], ('Outer wall', 'Inner wall').__contains__):
+        if inside(0, p):
+            length = sum(math.dist(a, b) for a, b in zip(p, p[1:]))
+            for k in NAMES:
+                d = got.setdefault(now['role'], {}).setdefault(k, {})
+                v = round(now[k], 3)
+                d[v] = d.get(v, 0) + length
+            time.add(layer)
     out = {r: {k: middle(d) for k, d in v.items()} for r, v in got.items()}
     if times:
         out['layer_time'] = middle({times[n]: 1 for n in time if n < len(times)}) if time else None
@@ -536,32 +674,32 @@ def show(lock):
 def main(argv):
     if not argv or '-h' in argv or '--help' in argv:
         print(__doc__); return 0 if argv else 2
-    p = argparse.ArgumentParser(add_help=False, usage='lock.py save|compare|show FILE [FILE] [--z LOW:HIGH] [--plate N]')
+    p = argparse.ArgumentParser(add_help=False, usage='lock.py save|compare|show FILE [FILE] [--region PLACE] [--plate N]')
     p.add_argument('do', choices=['save', 'compare', 'show']); p.add_argument('files', nargs='+')
-    p.add_argument('--z', action='append', default=[]); p.add_argument('--plate', type=int, default=1)
+    p.add_argument('--region', '--z', action='append', default=[]); p.add_argument('--plate', type=int, default=1)
     a = p.parse_args(argv)
     if len(a.files) != (1 if a.do == 'show' else 2):
         p.error('wrong number of files')
-    z = [zrange(t) for t in a.z]
+    at = [shapes.place(shapes.read(t)) for t in a.region]
     if a.do == 'show':
         print(show(load(a.files[0])))
     elif a.do == 'save':
-        if len(z) > 1:
-            p.error('save takes one --z')
-        lock = save(measure.read(a.files[0], a.plate), *z)
+        if len(at) > 1:
+            p.error('save takes one --region')
+        lock = save(measure.read(a.files[0], a.plate), *at)
         with open(a.files[1], 'w') as f:
             json.dump(lock, f, indent=1)
         print(f'wrote {a.files[1]}\n{show(lock)}')
     else:
-        if not 1 <= len(z) <= 2:
-            p.error('compare needs --z, once or for each print')
+        if not 1 <= len(at) <= 2:
+            p.error('compare needs --region, once or for each print')
         both = []
-        for path, band in zip(a.files, (z * 2)[:2]):
+        for path, place in zip(a.files, (at * 2)[:2]):
             lines = measure.read(path, a.plate)
-            both.append(seen(lines, band, layer_times(lines)))
+            both.append(seen(lines, place, layer_times(lines)))
             if not any(k in both[-1] for k in ('Outer wall', 'Inner wall')):
-                raise Failed(f'{path}: no walls from {mm(band)}')
-            print(f'{path}, {mm(band)}\n{text(both[-1])}')
+                raise Failed(f'{path}: no walls in {place.name}')
+            print(f'{path}, {place.name}\n{text(both[-1])}')
         d = differences(*both)
         print('\n'.join(['different in the second print:'] + ['  ' + x for x in d]) if d else 'the same in the region')
     return 0

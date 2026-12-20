@@ -118,8 +118,9 @@ A functional part usually needs strength first. Do not choose a faster setting o
 Then follow `.agents/skills/optimize-3d-print/SKILL.md` with `projects/NAME.3mf`.
 
 If a test piece fits, give the region of the fit the same settings with a lock: `--region`, section 3 of the optimize-3d-print skill.
-The rest of the part can then have other settings. Write the heights of the fit surface above the plate, in the print position, in
-your hand-over, for the test piece and for the part. Keep the finished file of the test piece: the lock comes from it.
+The rest of the part can then have other settings. Write the box around each fit surface (mm, in the coordinates
+of the 3MF, 1 mm larger on each side) in your hand-over, for the test piece and for the part. If a box is not good, write the shape as its own closed
+3MF or STL in the same coordinates: `--region FILE.3mf=SOURCE`. Keep the finished file of the test piece: the lock comes from it.
 
 With or without a lock, compare the two in the G-code before the user prints:
 

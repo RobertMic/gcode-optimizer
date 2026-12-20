@@ -26,7 +26,7 @@ The default output stays in `prints/<model>/`.
 | `--filament "NAME"` | One preset for everything |
 | `--humidity wet` / `A4=60` | Humidity (%) of the air where the spools were: 0 to 100, `dry` (10), `normal` (50) or `wet` (90), for all or per slot. Default: what the AMS measured in %. An AMS that sends only a level from 1 to 5 gives 50% and a warning |
 | `--keep wall_loops,layer_height` | Leave these project settings alone |
-| `--region LOW:HIGH=SOURCE` | The model from LOW to HIGH mm above the plate gets its own settings. Use it one time for each region. SOURCE is a lock (`FILE.json`), `quality` or `quality=100,strength=40`. See “Own settings for a region” below |
+| `--region PLACE=SOURCE` | A part of the model gets its own settings. Use it one time for each region. PLACE is a box, a cylinder, a closed mesh (`FILE.stl`, `FILE.3mf`) or a range of heights `LOW:HIGH`. SOURCE is a lock (`FILE.json`), `quality` or `quality=100,strength=40`. See “Own settings for a region” below |
 | `--plate N` `--out DIR` | Plate (1); output folder (`prints/<model>`) |
 | `--tries N` `--time-limit SEC` | Search effort (45 settings, 90 s). Each `--region` with sliders adds as much |
 | `--open` | Open the result in Bambu Studio, unless there is a question |
@@ -36,11 +36,21 @@ An error that starts with `ask the user which filament is in` means: a spool wit
 
 ### Own settings for a region: `--region`
 
-The sliders of the print decide everything outside the regions. Each region has its own source:
+The sliders of the print decide everything outside the regions. Each region has a place and a source:
 
 ```bash
-python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strength 0 --region 20:26=projects/TEST.lock.json --region 40:48=quality --region 0:5=speed=0,strength=100
+python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strength 0 --region box:10,40,20,22,52,26=projects/TEST.lock.json --region cylinder:60,20,8,0,15=speed=0,strength=100 --region 40:48=quality
 ```
+
+| PLACE | The region is |
+|---|---|
+| `box:X0,Y0,Z0,X1,Y1,Z1` | A box, from its low corner to its high corner |
+| `cylinder:X,Y,RADIUS,Z0,Z1` | A cylinder that stands up |
+| `FILE.stl`, `FILE.3mf` | Any closed mesh, in the same coordinates as the model. Draw it in CAD together with the model |
+| `LOW:HIGH` | All of the model from LOW to HIGH mm above the plate. `3:` is all above 3 mm |
+
+All values are mm, in the coordinates of the model file. In a project from Bambu Studio they are mm on the plate, from its front left corner.
+A region can go through air and past the model.
 
 | SOURCE | The region gets |
 |---|---|
@@ -48,10 +58,19 @@ python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strengt
 | `quality`, `quality,strength` | The best settings for these sliders, as for `--want` |
 | `quality=100,strength=40` | The best settings for these sliders. A slider that you do not name is the same as for the rest of the print |
 
-- A region applies to the full width of the plate, for all objects. Two regions cannot overlap, thus they cannot be side by side at the same height.
-- `3:` means all above 3 mm. Where a region starts at LOW exactly, the layers directly below it become thinner if necessary.
-  If no layers fit in the space below, the region starts lower, and the report warns. It ends with a full layer, at or above HIGH.
-- A region gets its own layer height, line widths, speeds, walls, infill, shells and accelerations.
+- Shapes can be side by side at the same height. If shapes overlap, the last one wins. A shape wins over a range of heights. Two ranges cannot overlap.
+- A region gets its own line widths, speeds, walls, infill, shells and accelerations.
+- **A layer has one height over the full plate.** A lock needs its own layer height, thus all of the print has that height where the shape of
+  the lock is, also outside the shape. Two locks at the same height must have the same layer height, or the run stops. A shape with sliders
+  takes the layer height around it. For thinner layers there, add a range at the same heights.
+- Let a shape end at least 0.5 mm outside a surface that must be in it. If it ends just inside, the strip between them prints with the settings
+  of the rest. The report warns about strips up to 1.5 mm thick, at the sides of the shape. It does not look above and below it.
+- `border` in the report says if the slicer makes a joint where the side of a shape goes through the model. It closes the walls on each side if
+  the walls are different (number, speed, width). You can see a line there, and the part is weaker across it. Put the side where this does no
+  harm. If only the infill, shells or accelerations are different, the walls go through.
+- Where a lock or a range starts at LOW exactly, the layers directly below it become thinner if necessary.
+  If no layers fit in the space below, the region starts lower, and the report warns. A range ends with a full layer, at or above HIGH.
+- A shape must be on an object that is one time on the plate, because Bambu Studio gives all copies the same settings.
 - Bambu Studio has only one value per print for some settings (wall generator, wall order, hole and contour compensation, seam and others).
   Only a lock changes these, and then for the full print. `regions.whole_print` in the report lists the changed ones.
 - For a region with sliders, the tool first searches as if the full model had these sliders, and takes the best result. Thus the run takes longer.
@@ -65,19 +84,20 @@ python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strengt
 Print a small test piece first. When it fits, save its settings, and use them in the full part:
 
 ```bash
-python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z 2:8
+python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --region 2:8
 ```
 
 ```bash
-python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strength 0 --region 20:26=projects/TEST.lock.json
+python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strength 0 --region box:10,40,20,22,52,26=projects/TEST.lock.json
 ```
 
-- `--z` is where the fit surface is in the test piece, `--region` where it is in the part. They can be different.
+- `save --region` is where the fit surface is in the test piece, in mm on the plate. `--region` of `autoprint.py` is where it is in the part. They can be
+  different. Both take each PLACE of the table above.
 - The run stops for another hot end, another filament or other filament values than in the lock.
 - Read `differences` of the region in the report. A part with longer layers cools for a different time, and no setting can make that equal.
 - A lock does not add a brim, because a test piece and a part can need different ones. The report warns if only the earlier print had one.
   For a brim use `--body functional` (ABS, ASA) or `--body solid`.
-- A lock can be saved from a region of a print, also from a region that sliders made: give `--z` inside that region.
+- A lock can be saved from a region of a print, also from a region that sliders made: give `save` a `--region` inside it. `--z` is an old name of this option.
 
 [REGIONS_SPEC.md](REGIONS_SPEC.md) says why it works this way.
 
@@ -127,7 +147,7 @@ it looks close enough to it; clear passes only for clear. An STL without a colou
 | `detail_kept`, `detail_compared_with` | Detail left in the worst areas, 0 to 1, and against which slice. It scores edges and can miss lost strokes: see `lost_strokes` |
 | `lost_strokes` | Fine strokes of that slice that this file does not have: `lost_count`, `lost_mm2`, `lost_share` (of `detail_mm2`) and the five `largest` with bed `bounds_mm` and `area_mm2`. Only a warning, not part of the score. It does not find gaps that wider lines fill: use `look.py` |
 | `detail_regions` | Up to five 5 mm squares with the most changed edge samples. Each gives bed `bounds_mm`, a `description` and counts for `missing`, `extra`, `height` and `colour` |
-| `regions` | null, or: `regions` (for each one `name`, `source` (`lock` or `sliders`), `sliders`, `asked_z`, the real `z`, its main `settings`, `quality_score` and `strength_score` (sliders only), `measured` values, and `differences` from the print that the lock came from, null if unknown), `layer_height` outside the regions, `bands` of layer heights (`region` is the number in the list, from 0), and `whole_print` (settings that a lock changed for the full print) |
+| `regions` | null, or: `regions` (for each one `name`, `place`, `border` (shapes only: the settings that make a joint in the walls there, or an empty list), `source` (`lock` or `sliders`), `sliders`, `asked_z`, the real `z`, its main `settings`, `quality_score` and `strength_score` (sliders only), `measured` values, and `differences` from the print that the lock came from, null if unknown), `layer_height` outside the regions, `bands` of layer heights (`region` is the number in the list, from 0; `shape` is true if a lock in a shape sets this height), and `whole_print` (settings that a lock changed for the full print) |
 | `body`, `brim_type`, `brim_width` | Resolved preset and brim settings. Width is in mm and only applies when a brim is printed |
 | `support` | Requested `mode`, scan `recommendation` (none, plate, everywhere or unknown), `reason` if unavailable, project `enabled`, `type`, `plate_only`, sliced `volume_mm3` and `regions` |
 | `hotend`, `plate_type`, `layer_height`, `walls`, `infill`, `sliders`, `settings_changed` | What was chosen |
@@ -360,7 +380,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `scripts/config.py loaded hotend=0.4 A4=pla-jade-white` | Records a swap the user made |
 | `scripts/look.py LEFT [RIGHT] [--out DIR] [--crop X,Y,W,H] [--spots N] [--plate N]` | Draws one print or compares two; says how much detail is missing |
 | `scripts/measure.py PRINT... [--box=X0,Y0,Z0,X1,Y1,Z1] [--gap MM] [--plate N]` | Measures pins, walls and gaps in the G-code; compares a full part with a fit test that was good |
-| `scripts/lock.py save PRINT LOCK.json [--z LOW:HIGH] [--plate N]` | Saves the settings that decide a fit, for `--region`. If PRINT has regions, `--z` picks one. `show LOCK.json` prints them. `compare PRINT PRINT --z LOW:HIGH [--z LOW:HIGH]` shows what is different in a region |
+| `scripts/lock.py save PRINT LOCK.json [--region PLACE] [--plate N]` | Saves the settings that decide a fit, for `--region`. If PRINT has regions, `--region` picks one. `show LOCK.json` prints them. `compare PRINT PRINT --region PLACE [--region PLACE]` shows what is different in a region |
 | `scripts/make_print.py PROJECT.3mf OUT.gcode.3mf [--plate N] [--gopt "ARGS"] [--tip MM] [--strict]` | Slice, reorder, check, package with the project's own settings |
 | `scripts/represet.py PROJECT.3mf MACHINE PROCESS FILAMENT` | Prints the overrides that move a project to other presets |
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |

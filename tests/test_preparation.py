@@ -145,6 +145,11 @@ class Presets(unittest.TestCase):
                 regions(bad)
         with self.assertRaisesRegex(ap.Failed, 'overlap'):
             regions('3:6=quality', '5:8=strength')
+        box, all_ = regions('box:0,0,2,5,5,9=strength', '3:6=quality')
+        self.assertEqual((box.shape.high, box.z, all_.shape), ([5, 5, 9], (2, 9), None))
+        for bad, why in (('box:0,0,2=quality', 'is not a shape'), ('ball:1,2,3=quality', 'not a place'), ('box:0,0,2,5,5,9', 'pick from')):
+            with self.subTest(bad), self.assertRaisesRegex(ap.Failed, why):
+                regions(bad)
 
     def test_a_region_is_searched_as_if_it_were_the_full_model(self):
         """Its sliders choose its settings. The rest is searched with the region in place."""

@@ -1,6 +1,6 @@
 # Different settings for different parts of a model: Specification
 
-Version 0.2, 2026-12-20. Agreed with the user. Section 10 shows what is built.
+Version 0.3, 2026-12-20. Agreed with the user. Section 10 shows what is built.
 The language is ASD-STE100 Simplified Technical English.
 
 ## 1. Purpose
@@ -12,7 +12,7 @@ whole print. This specification makes these things possible:
 - The settings of a sensitive part stay the same from one print to the next (the **lock**).
 - The print uses methods that Bambu Studio does not have: two layer heights at one Z, and mixed priming.
 
-A region is geometry: a range of Z first, later a box, a cylinder or a mesh. It never depends on a type of model. An LLM can suggest
+A region is geometry: a box, a cylinder, any closed mesh, or a range of Z. It never depends on a type of model. An LLM can suggest
 regions. The user decides.
 
 ## 2. Why equal sliders do not give an equal fit
@@ -42,7 +42,8 @@ The slicer keeps settings at three levels, and the lock follows them:
 | Object and print: other | type of wall generator, hole and contour compensation, seam, first layer | Sets them in the full print, because the slicer has one value |
 
 Bambu Studio makes a joint in the walls where two regions with different wall speeds touch in one layer. A range of Z has no such joint,
-because each layer is completely in one region. For a box or a cylinder, speed and acceleration must change in the G-code.
+because each layer is completely in one region. A shape has this joint where its side goes through the model, if the walls on the two sides are
+different. The report says so. Accelerations change in the G-code and make no joint.
 
 The time of a layer depends on the full layer. If a layer is too quick, the slicer decreases the speed to let it cool. Thus a small test
 piece can be slower than the final part with the same settings. The fit match shows this.
@@ -109,19 +110,21 @@ An example: pads for the first layers, then infill, then a short tower, because 
 
 ## 7. Several regions, each with its own settings
 
-A print can have any number of regions at different heights: `--region LOW:HIGH=SOURCE`, one time for each region.
+A print can have any number of regions, also side by side at the same height: `--region PLACE=SOURCE`, one time for each region. PLACE is a box, a
+cylinder, a closed mesh or a range of Z.
 
 | No. | Decision |
 |---|---|
 | R1 | The source of the settings is a lock (an earlier print) or sliders (a goal). Both use the same mechanism, so they can be mixed in one print. |
 | R2 | For sliders, the tool searches as if the full model had this goal. It takes the settings of the best result for the region. Then it searches the settings of the rest with all regions in place. |
 | R3 | The scores of a region are those of the full model with its settings. `gbench` does not score a part of a print. |
-| R4 | Regions must not overlap. Each region starts exactly where the user asks, if the layers before it can be made to fit. If not, the report says where it starts. |
+| R4 | If shapes overlap, the last one wins. A shape wins over a range. Ranges must not overlap. Each lock or range starts exactly where the user asks, if the layers before it can be made to fit. If not, the report says where it starts. |
 | R5 | Between two regions the print has the settings of the rest. |
 | R6 | Bambu Studio has one value for some settings (section 3). If two locks need different values, the run stops and says which. Sliders never change these settings. |
 | R7 | Each region is stored in the G-code as a full lock. Thus `lock.py save` can copy any region of a finished print. |
-
-Two regions at the same height, side by side, are not possible in this way. That is stage 2.
+| R8 | A shape goes into the project as a modifier mesh of Bambu Studio. `lock.py` then writes its accelerations into the G-code. |
+| R9 | A layer has one height over the full plate. A lock sets it for its full layers, also outside its shape. A shape with sliders takes the height around it. An own layer height in a shape is stage 2. |
+| R10 | The tool looks if the slicer used the shape (the width of the outer walls in the G-code), and if a shape ends just inside a surface of the model. |
 
 ## 8. Limits that never change
 
@@ -146,4 +149,4 @@ Bambu's limits for the machine and the filament apply in each region. No check b
 | 4 | Mixed priming: infill and pads first, then towers | |
 | 5 | Method B | |
 | 6 | Several regions, each with a lock or its own sliders (section 7) | Built (2026-12-20): `--region`. Done before stage 2, because stage 2 needs several regions |
-| 7 | Regions at the same height, side by side, with `--region` | Comes with stage 2 |
+| 7 | Regions of any shape, side by side at the same height, with one layer height for each layer | Built (2026-12-20): `scripts/shapes.py`. Not printed yet |

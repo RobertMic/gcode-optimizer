@@ -6,8 +6,9 @@ The first experiments are in README.md; the specification of the simulator is do
 ## To do next (2026-12-20)
 
 - Different settings for parts of a model: [REGIONS_SPEC.md](REGIONS_SPEC.md) has the agreed plan. Section 10 shows the stages and what is built.
-  Stage 1 (the lock) and stage 6 (any number of regions, each with a lock or its own sliders: `--region`) are built. Both need one real test: print a
-  part with a lock, and compare the fit. Regions side by side at the same height need stage 2.
+  Stage 1 (the lock), stage 6 (any number of regions, each with a lock or its own sliders) and stage 7 (regions of any shape, side by side) are
+  built: `--region`. They need one real test: print a part with a lock, compare the fit, and look at the line at the border of a shape.
+  A layer has one height over the full plate. An own layer height in a shape needs stage 2. The user wants it another time.
 - Simulator: version 1 is complete (steps 1 to 5 of the spec). Not done yet:
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.

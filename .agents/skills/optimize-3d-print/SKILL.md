@@ -95,24 +95,28 @@ rest of the inventory. `--open` shows the result in Bambu Studio, unless there i
 Other options: `--filament "NAME"` (ignore what is loaded), `--filaments project` (keep the project's own),
 `--keep wall_loops,layer_height` (leave these project settings alone), `--plate N`, `--out DIR`.
 
-**If parts of the model need different things, suggest regions yourself.** `--region LOW:HIGH=SOURCE` gives a range of heights its own
-settings, one time for each region. The sliders of the print decide the rest. Examples: lettering or a curved top `=quality`, a thin
-neck or a hook that carries load `=speed=0,strength=100`, a fit surface `=projects/TEST.lock.json`.
+**If parts of the model need different things, suggest regions yourself.** `--region PLACE=SOURCE` gives a part of the model its own
+settings, one time for each region. The sliders of the print decide the rest. PLACE is `box:X0,Y0,Z0,X1,Y1,Z1`, `cylinder:X,Y,RADIUS,Z0,Z1`,
+any closed mesh (`FILE.stl`, `FILE.3mf`) or `LOW:HIGH` (all of the model between two heights). SOURCE examples: lettering or a curved top
+`quality`, a thin neck or a hook that carries load `speed=0,strength=100`, a fit surface `projects/TEST.lock.json`.
 
-- Find the heights in the model, not by guessing. Tell the user each range, its goal and the reason.
-- A range applies to everything at that height. If two parts at the same height need different things, the tool cannot do it yet: say so, and
-  give the range the sliders of the more important one.
+- Find the places in the model (CAD script or mesh), not by guessing. Tell the user each region, its goal and the reason.
+- Use a shape if only one place needs it, and a range if all of the model at that height does. Regions can be side by side at the same height.
+- Let a shape end 0.5 to 1 mm outside the surfaces that it must have. Its sides must go through the model only where a line and a weaker joint do no harm.
+  If the report warns that a region ends inside the model, make it larger and slice again.
+- **A layer has one height over the full plate.** A lock gives its layer height to the full layer, also outside its shape. A shape with sliders takes
+  the layer height around it; for thinner layers add a range at the same heights. Tell the user this, because it decides how much time a shape saves.
 - Strength: a part breaks at its weakest place. A strong region helps only if the load is there. If the load goes through the full part, use the sliders of the print.
 - Do not make a region for a small gain. Each change of settings can leave a visible line on the wall, and each region makes the search longer.
-- Read `regions` in the report, and tell the user the settings and the real heights of each region. No part is printed this way yet.
+- Read `regions` in the report, and tell the user the settings, the real place and the `border` of each region. No part is printed this way yet.
 
 **If a part of the model must fit something, and an earlier print of it fits** (a test piece or the full part): do not trust
 equal sliders, they can choose other layers and speeds. Offer the lock yourself, also if the user does not know it. The region
 then prints as before, and the rest can be fast:
 
-1. `python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z LOW:HIGH`, with the heights of the fit surface in that print.
-2. Add `--region LOW:HIGH=projects/TEST.lock.json`, with the heights of the same surface in this model. Suggest the region
-   yourself from the model (pins, holes, threads, snap fits), add about 1 mm above and below, and tell the user which heights you chose.
+1. `python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --region PLACE`, with the place of the fit surface in that print, in mm on the plate.
+2. Add `--region PLACE=projects/TEST.lock.json`, with the place of the same surface in this model. Suggest the region
+   yourself from the model (a box around each pin, hole, thread or snap fit), add about 1 mm on each side, and tell the user which places you chose.
 3. The sliders now decide only the rest of the part. If the part carries a load, keep strength up: `--speed 100 --strength 0`
    makes everything outside the region weak.
 4. Read the report. Tell the user each entry of `differences` of that region and of `regions.whole_print`, and each warning about the plate or the

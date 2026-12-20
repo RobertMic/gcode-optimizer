@@ -50,6 +50,14 @@ def apply(m, p):
     return tuple(p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j] + m[9 + j] for j in range(3))
 
 
+def inverse(m):
+    """The transform that takes back m."""
+    a, b, c, d, e, f, g, h, i, *t = m
+    det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    r = [x / det for x in (e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d)]
+    return r + [-v for v in apply(r + [0, 0, 0], t)]
+
+
 def read_plain_3mf(path, pick=None):
     """Parts [(name, colour or None, verts, faces)] of a standard 3MF, in world coordinates (mm), and warnings.
 
@@ -145,6 +153,15 @@ def read_plate(path, plate, bed):
     """What Bambu Studio prints on one plate: (parts in bed coordinates, the support settings of each part's object).
 
     bed: its (width, depth). Raises Failed for what the meshes alone cannot show."""
+    _, _, parts, owners = on_plate(path, plate, bed)
+    if odd := sorted({k for _, _, kinds in owners for k in kinds} - {'normal part', 'modifier part'}):
+        raise Failed('the model has a ' + ' and a '.join(odd))
+    return parts, [own for _, own, _ in owners]
+
+
+def on_plate(path, plate, bed):
+    """(function(object id, number of the copy): is it on this plate, where the plate starts, parts in bed coordinates,
+    (object id, support settings, kinds of parts in that object) of each part)"""
     with zipfile.ZipFile(path) as z:
         name = 'Metadata/model_settings.config'
         root = ET.fromstring(z.read(name)) if name in z.namelist() else ET.Element('config')
@@ -160,22 +177,20 @@ def read_plate(path, plate, bed):
         raise Failed(f'plate {plate} is not listed in the project')
     listed = {(i.get('object_id'), int(i.get('instance_id') or 0)) for i in here or ()}
     owners = []
+    here = lambda oid, n: (oid, n) in listed or not listed and len(plates) <= 1
 
     def pick(oid, n):
-        if (listed or len(plates) > 1) and (oid, n) not in listed:
+        if not here(oid, n):
             return None
         kinds, own = objects.get(oid, ({}, {}))
-        odd = sorted({k.replace('_', ' ') for k in kinds.values()} - {'normal part', 'modifier part'})
-        if odd:
-            raise Failed('the model has a ' + ' and a '.join(odd))
-        return {i for i, k in kinds.items() if k == 'modifier_part'}, owners, own
+        return {i for i, k in kinds.items() if k == 'modifier_part'}, owners, (oid, own, {k.replace('_', ' ') for k in kinds.values()})
     parts = read_plain_3mf(path, pick)[0]
+    x0, y0 = plate_origin(plate, len(plates), *bed) if len(plates) > 1 else (0, 0)
     if len(plates) > 1:
-        x0, y0 = plate_origin(plate, len(plates), *bed)
         parts = [(n, c, [(x - x0, y - y0, z) for x, y, z in vs], fs) for n, c, vs, fs in parts]
         if not all(-1 <= x <= bed[0] + 1 and -1 <= y <= bed[1] + 1 for p in parts for x, y, _ in p[2]):
             raise Failed(f'the place of plate {plate} is not where it should be')
-    return parts, owners
+    return here, (x0, y0), parts, owners
 
 
 def volume(vs, fs):

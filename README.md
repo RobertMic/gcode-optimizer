@@ -38,8 +38,8 @@ Not inside Bambu Studio, which has no plugins for this. The tools here run besid
 3. `gbench` simulates every result: it times it, looks for collisions and values out of Bambu's limits, and measures
    how much detail survives.
    `tradeoff.py` scores speed, quality and strength, and picks what to try next.
-   With `--region`, ranges of heights have their own settings: those of an earlier print that fits (a lock, `lock.py`), or the
-   best ones for their own sliders. The search decides the rest.
+   With `--region`, parts of the model (a box, a cylinder, any closed mesh, or a range of heights) have their own settings: those of an
+   earlier print that fits (a lock, `lock.py`), or the best ones for their own sliders. The search decides the rest.
 4. `swaps.py` looks at everything else in the inventory. If another hot end, filament or plate would be clearly
    better, the report asks whether to swap. The file for what is loaded is made either way.
 5. `gopt` reorders the winner's colours, which Bambu's slicer cannot do, and `gbench` checks it again.
@@ -207,6 +207,7 @@ scripts/
   bambu_hook.py  the same reordering, run by Bambu Studio itself after "Slice plate"
   look.py        two prints side by side from above, and how much detail is missing
   lock.py        saves the settings of a good fit (a lock), and puts regions with their own settings into a print
+  shapes.py      the places of these regions: boxes, cylinders, meshes and ranges of heights
   measure.py     sizes of pins, walls and gaps in the G-code, to compare a part with its fit test
   algorithms.py  the algorithms that can make a print faster, each with a name and a version
   compare.py     which of them help a print: each alone, then together; writes a record

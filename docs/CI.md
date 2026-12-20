@@ -93,6 +93,9 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
   There are no stored pictures: they differ between computers, and after a change nobody knows if the new picture is right.
 - `tests/page_faults.py` has the faults. The job `page` tries each one, with four browsers at the same time.
 - Several browsers started at the same time stopped at first: the shell closed a pipe that already had the number 8. `browser.py` uses high numbers now.
+- One fault can break several checks, and the size of the fonts decides which one comes first. So a fault passed on the Mac and not on GitHub. If that occurs,
+  make sure that the check that found it is a correct one for this fault, then add its words to the fault. All 32 faults need 4 minutes on the Mac
+  (`python3 tests/test_page.py --faults .`) and 2 minutes on GitHub.
 - Chrome is already on GitHub's Linux machines. If it is absent there, the test fails. On a Mac without Chrome the test is skipped.
 
 ## The record of predictions

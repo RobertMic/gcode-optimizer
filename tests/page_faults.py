@@ -4,7 +4,7 @@ Each text must occur one time in scripts/simulation_page.html. If you change tha
 """
 FAULTS = [
     ('the print is a mirror image', 'return times([f * h / w,', 'return times([-f * h / w,', 'side of the picture does not show'),
-    ('the print is upside down', 'p.z += (corner.z - 1.0)', 'p.z = 9.0 - p.z + (corner.z - 1.0)', 'colour that does not agree|top layer is not at the top'),
+    ('the print is upside down', 'p.z += (corner.z - 1.0)', 'p.z = 9.0 - p.z + (corner.z - 1.0)', 'colour that does not agree|top layer is not at the top|the data puts it at|warmer is not darker'),
     ('places are 10% too small', 'mix(a, b, t) * 0.01', 'mix(a, b, t) * 0.009', 'the data puts it at'),
     ('the print is too wide', 'return times([f * h / w,', 'return times([f * h / w * 1.1,', 'same size'),
     ('beads without a value look cold', 'unknown = v == NONE ? 1.0 : 0.0', 'unknown = 0.0', 'colour that does not agree'),

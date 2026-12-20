@@ -55,6 +55,8 @@ A branch can change its own workflow file, and GitHub cannot prevent that. Never
   `SmallLetters` in `tests/test_look.py` and `Sliced` in `tests/test_compare.py`. Mark each new class that slices.
 - Each marked class also needs a job: a `--suite` in `tests/run.py` and its name in `suite:` of the workflow. Without a job the
   full run leaves the class out. `tests/test_docs.py` checks both.
+- `tests/run.py` finds each `tests/test_*.py` by itself. A file with another name needs its own job there. `tests/test_docs.py`
+  fails if a file with tests does not run. `test_samples.py` is in the cheap run too, so its classes that slice must be marked.
 - Outside GitHub a marked class stops with an error that names the commands above. `python3 tests/run.py` and
   `python3 tests/run.py NAME` stop with the same text.
 - `python3 tests/run.py --quick` skips the marked classes. On the Mac it runs two tests at a time on the efficiency

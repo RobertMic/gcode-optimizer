@@ -40,17 +40,19 @@ class Clearance(unittest.TestCase):
                 self.assertEqual((code, results(rep)), (0, set()), kinds(rep, 'C1'))
 
     def test_lifts_that_are_not_necessary(self):
-        """The nozzle goes out of a square, then across it, as Bambu Studio writes it: only the first part needs no lift."""
-        for second in ('', ' Z{up}'):
-            with self.subTest(second or 'the second part has no height'):
-                was = self.hops(second)
-                now = reorder(was, '--keep-order', '--smart-hop')
-                self.assertEqual(changes(now), changes(was))
-                self.assertEqual(now.count('no hop needed'), 10)
-                code, rep = examine(now, was, '--tip', '0.5')
-                self.assertEqual((code, results(rep)), (0, set()), kinds(rep, 'C9'))
-                # where the nozzle goes across the square, and where it prints, it has the same height as before
-                self.assertEqual(self.heights(now), self.heights(was))
+        """The nozzle goes out of a square, then across it: only the first part needs no lift."""
+        was = self.hops(' Z{up}')
+        now = reorder(was, '--keep-order', '--smart-hop')
+        self.assertEqual(changes(now), changes(was))
+        self.assertEqual(now.count('no hop needed'), 10)
+        code, rep = examine(now, was, '--tip', '0.5')
+        self.assertEqual((code, results(rep)), (0, set()), kinds(rep, 'C9'))
+        # where the nozzle goes across the square, and where it prints, it has the same height as before
+        self.assertEqual(self.heights(now), self.heights(was))
+
+    def test_a_lift_that_a_later_part_needs(self):
+        """Bambu Studio writes one lift for the full travel. To take it out of the first part costs time: a separate lift follows."""
+        self.assertTrue(reorder(self.hops(''), '--keep-order', '--smart-hop') is None, 'gopt took a lift out')
 
     def test_keep_order_alone_changes_nothing(self):
         self.assertIsNone(reorder(faults.base(), '--keep-order'))

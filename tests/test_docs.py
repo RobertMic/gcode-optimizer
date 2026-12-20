@@ -2,6 +2,7 @@
 import glob, os, re, unittest
 import helpers
 import printer
+import run
 
 
 def read(*p):
@@ -46,6 +47,15 @@ class Docs(unittest.TestCase):
             with open(path, encoding='utf-8') as f:
                 before = re.findall(r'(.*)\n@unittest\.skipUnless\(helpers\.BAMBU,', f.read())
             self.assertEqual(set(before) - {'@helpers.ci_only'}, set(), path)
+
+    def test_each_test_file_runs(self):
+        """tests/run.py finds test_*.py. Another name needs a job of its own there, or its tests never run."""
+        self.assertIn('test_docs', run.files(False))
+        for path in glob.glob(os.path.join(helpers.ROOT, 'tests', '**', '*.py'), recursive=True):
+            name = os.path.relpath(path, os.path.join(helpers.ROOT, 'tests'))[:-3]
+            with open(path, encoding='utf-8') as f:
+                if re.search(r'^class \w+\(.*TestCase\)', f.read(), re.M) and name not in run.files(True):
+                    self.assertIn(f"py('{name}", read('tests', 'run.py'), f'{name} does not run: name it test_*.py')
 
     def test_jobs_by_hand_use_the_same_slicer(self):
         slicer = [re.findall(r'^  (BAMBU_\w+): (\S+)', read('.github', 'workflows', f), re.M) for f in ('tests.yml', 'job.yml')]

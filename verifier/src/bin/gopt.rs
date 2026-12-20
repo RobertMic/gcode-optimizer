@@ -696,24 +696,32 @@ fn main() {
         let wait = if wait > 0.05 && !a.keep_order { waits += 1; wait_total += wait; wait } else { 0.0 };
         // the chunk itself
         if wait == 0.0 && last == y.prev && last_ok && conn_safe(y.conn, &em, &hm) {
-            let mut drop_to: Option<(f64, f64)> = None;      // after a lift that is left out: the height now, and with the lift
-            for &l in &lines[y.conn.0..y.conn.1] {
+            // does a later part of the travel, without a height of its own, need the lift of this part?
+            let later = |i: usize, mut at: (f64, f64), z: f64| -> bool {
+                for &l in &lines[i + 1..y.conn.1] {
+                    let (k, p) = parse(l);
+                    if p.z.is_some() { return false; }
+                    let to = (p.x.unwrap_or(at.0), p.y.unwrap_or(at.1));
+                    if k == K::Travel && hm.along_mid(at, to, 0.5, 0.6) >= z - 0.05 { return true; }
+                    at = to;
+                }
+                false
+            };
+            let mut drop_to: Option<f64> = None;      // after a lift that is left out: the height of the nozzle
+            for i in y.conn.0..y.conn.1 {
+                let l = lines[i];
                 let (k, p) = parse(l);
                 if a.smart_hop && k == K::Travel && p.z.map_or(false, |z| z > em.z + 0.05) && (em.z - y.z).abs() < 1e-6 {
                     let to = (p.x.unwrap_or(em.x), p.y.unwrap_or(em.y));
-                    if hm.along_mid((em.x, em.y), to, 0.5, 0.6) < em.z - 0.05 {
-                        drop_to = Some((em.z, p.z.unwrap()));
+                    // if a later part needs the lift, the slicer's one move with the lift is faster than a separate one
+                    if hm.along_mid((em.x, em.y), to, 0.5, 0.6) < em.z - 0.05 && !later(i, to, em.z) {
+                        drop_to = Some(em.z);
                         let s = format!("G1 X{} Y{} F{} ; gopt: no hop needed", to.0, to.1, p.f.unwrap_or(em.f)); put!(&s);
                         hops_saved += 1;
                         continue;
                     }
                 }
-                if let (Some((z0, _)), K::ZMove) = (drop_to, k) { if p.z.map_or(false, |z| (z - z0).abs() < 1e-6) { drop_to = None; continue; } }
-                // a later part of the travel needs the lift after all: then the nozzle must also come down again
-                if let (Some((_, up)), K::Travel, None) = (drop_to, k, p.z) {
-                    let to = (p.x.unwrap_or(em.x), p.y.unwrap_or(em.y));
-                    if hm.along_mid((em.x, em.y), to, 0.5, 0.6) >= em.z - 0.05 { drop_to = None; let s = format!("G1 Z{up:.3} F1200"); put!(&s); }
-                }
+                if let (Some(z0), K::ZMove) = (drop_to, k) { if p.z.map_or(false, |z| (z - z0).abs() < 1e-6) { drop_to = None; continue; } }
                 if p.z.is_some() { drop_to = None; }
                 put!(l);
             }

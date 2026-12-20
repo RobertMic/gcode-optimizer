@@ -9,7 +9,6 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.
   - Decide if the `accurate` mode (steps 6 to 10) is worth the work.
-- `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
 
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come

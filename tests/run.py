@@ -16,7 +16,7 @@ if sys.version_info < (3, 11):      # macOS's own python3 is older
     if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
         os.execv(new, [new] + sys.argv)
     sys.exit('needs Python 3.11 or newer')
-import os, shutil, subprocess, sys, time
+import glob, os, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,6 +26,12 @@ sys.path.insert(0, HERE)
 
 def py(*tests, **env):
     return [sys.executable, '-W', 'ignore::ResourceWarning', '-m', 'unittest', *tests], HERE, env
+
+
+def files(quick):
+    """Each tests/test_*.py, so that a new file cannot be forgotten. A full run gives test_samples its own jobs, as it slices for minutes."""
+    names = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(HERE, 'test_*.py')))
+    return [n for n in names if quick or n != 'test_samples']
 
 
 def main():
@@ -84,7 +90,7 @@ def main():
                 print(f'no sample matches "{arg}"'); return 1
             jobs += [(f'sample {n}', *py('test_samples.Pipeline', SAMPLE=n)) for n in names]
         if arg in ('', '--quick'):
-            jobs += [(t, *py(t)) for t in ('test_dev', 'test_tradeoff', 'test_config', 'test_printer', 'test_filaments', 'test_swaps', 'test_models', 'test_anonymize', 'test_preparation', 'test_look', 'test_docs', 'test_faults', 'test_risks', 'test_reorder', 'test_compare', 'test_scores')]
+            jobs += [(t, *py(t)) for t in files(arg == '--quick')]
             path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
             if shutil.which('cargo', path=path):
                 jobs.append(('verifier (Rust)', ['cargo', 'test', '--release', '--quiet'], os.path.join(ROOT, 'verifier'), {'PATH': path}))

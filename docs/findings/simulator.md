@@ -32,6 +32,7 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - **A bead in the air after a lift that was left out.** Bambu Studio can write a travel in two parts. `--smart-hop` left out the
   lift of the first part. When the second part had a lift, `gopt` also left out the move down, so the nozzle printed 0.4 mm too
   high. When the second part had no height of its own, the nozzle went across plastic without a lift. Both are corrected.
+  Now `gopt` looks at all parts of the travel first, and keeps the lift if a later part needs it.
 - `tests/test_reorder.py` prints two near parts with different filaments. The old `gopt` fails it at gaps of 1.0 to 2.5 mm.
 - The time gain on 39 local slices did not change (one slice: 1 s less).
 
@@ -92,6 +93,7 @@ Back to [FINDINGS.md](../FINDINGS.md).
   and for the separate walls (time). So the test finds a lost gain.
 - The start section takes 98 s in each print. It hides a change in a short print (30 to 70 s), so the record leaves it out.
 - The limit of 2% is for each value alone. Many small losses in sequence can pass. Read the diff of the record for that.
-- **`--smart-hop` can lose time.** Bambu Studio writes one lift during the travel. If only the second part of the travel needs the
-  lift, `gopt` leaves it out of the first part and then adds a separate vertical move. The print "lifts" became 0.15 s slower for 10
-  travels (measured). The plastic is the same. Possible solution: keep the slicer's lift if a later part of the travel needs it.
+- **`--smart-hop` lost time (corrected).** Bambu Studio writes one lift during the travel. If only the second part of the travel
+  needed the lift, `gopt` left it out of the first part and then added a separate vertical move. The print "lifts" became 0.15 s
+  slower for 10 travels. `gopt` now keeps the slicer's lift if a later part of the travel needs it. Three slices of real prints
+  give the same time and the same number of removed lifts as before, so this travel is rare.

@@ -1,5 +1,5 @@
 """./dev with real git repositories in a temporary folder and a pretend GitHub. No network, no Rust."""
-import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, subprocess, tempfile, unittest, zipfile
+import contextlib, importlib.machinery, importlib.util, io, json, os, re, shutil, subprocess, tempfile, unittest, zipfile
 from unittest import mock
 import helpers
 
@@ -353,12 +353,14 @@ class Dev(unittest.TestCase):
         old = os.path.join(self.top, 'old.json')
         with open(old, 'w') as f:
             json.dump(report, f)
-        self.files = {'examination.md': 'the report', 'examination.json': json.dumps({**report, 'speed': {'seconds': 90}})}
+        self.files = {'page.html': '<html>', 'examination.md': 'the report', 'examination.json': json.dumps({**report, 'speed': {'seconds': 90}})}
         self.result = 'failure'
         out = self.run_dev('examine', 'change', model, '--accurate', '--ref', old, '--', '--filament', 'Bambu ABS', code=1)
         self.assertEqual(self.jobs[0]['command'], """python3 scripts/examine.py "$IN/1.stl" --out "$OUT" --accurate -- --filament 'Bambu ABS'""")
         self.assertIn('job/1.stl', self.sent)
         self.assertIn('the report', out)
+        page = re.search('page for a browser: (.*)', out)[1]
+        self.assertTrue(os.path.exists(page), page)
         self.assertIn('time: 1m00s -> 1m30s (+50%)', out)
 
     def test_examine_sends_no_gcode(self):

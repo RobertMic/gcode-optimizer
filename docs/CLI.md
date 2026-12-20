@@ -385,7 +385,8 @@ This is a test of the design. It makes no file to print with. It slices the mode
 | `--ref OLD` | Also says what changed since an older examination. OLD is its folder, such as `runs/jobs/ID`. It is not sent |
 | `--plate`, `--minutes`, `--no-wait` | The plate of the project (1); the time limit (60); only start it, then get it with `./dev job --get RUN` |
 
-The results are in `runs/jobs/ID/out-0`: `examination.md` (also shown at the end of the command), `examination.json`, `page.html`, and the slice in `print/`.
+The results are in `runs/jobs/ID/out-0`: `examination.md` (also shown at the end of the command), `examination.json`, and the slice in `print/`.
+With `--accurate` there is also `page.html`: open it in a browser to see the simulation. The command shows its path.
 `examine.py` ends with 0 (done), 1 (a hard check failed) or 2 (it could not examine all of it). `./dev examine` then ends with 1.
 
 | Field of `examination.json` | Content |

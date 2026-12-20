@@ -52,6 +52,7 @@ REPO = os.path.dirname(os.path.realpath(__file__))      # any worktree of the pr
 WORKFLOW = 'tests.yml'
 JOB = 'job.yml'
 EXAMINATION = 'examination.md'       # as in scripts/examine.py
+PAGE = 'page.html'                   # the same
 POLL = 15           # seconds between two looks at a run
 APPEAR = 60         # seconds that a run may need to show up after a push
 SEALED = '.github/sealed-job.sh'
@@ -438,8 +439,14 @@ def examine(folder, a, options):
     code = subprocess.run([*low, sys.executable, os.path.join(folder, script), a.file, '--out', out, '--here', *rest, *(['--', *options] if options else [])]).returncode
     if a.ref:
         changes(a.ref, out)
+    show_page(out)
     say(f'results: {out}')
     return code
+
+
+def show_page(folder):
+    if os.path.exists(os.path.join(folder, PAGE)):
+        say(f'page for a browser: {os.path.join(folder, PAGE)}')
 
 
 def changes(old, new):
@@ -477,6 +484,7 @@ def results(run, ref=None):
         if os.path.exists(os.path.join(folder, m, EXAMINATION)):
             with open(os.path.join(folder, m, EXAMINATION)) as f:
                 say(f.read())
+            show_page(os.path.join(folder, m))
             if ref:
                 changes(ref, os.path.join(folder, m))
     say(f'results: {folder}')
@@ -559,9 +567,9 @@ def clean(folder, branch, force=False):
         raise Stop(f'{folder} has files that Git ignores: {", ".join(lost)}. Nothing is removed. '
                    f'Copy what you need, then delete the rest: ./dev clean {branch} --force')
     there = call(['git', 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{branch}'], main).stdout.strip()
+    git(main, 'worktree', 'remove', folder)
     if lost:
         say(f'deleted with the worktree: {", ".join(lost)}')
-    git(main, 'worktree', 'remove', folder)
     git(main, 'branch', '-D', branch)       # -d would compare with the main checkout, which can be older
     if there and ok(main, 'merge-base', '--is-ancestor', there, 'origin/main'):
         done(remote(main, 'push', f'--force-with-lease=refs/heads/{branch}:{there}', 'origin', f':refs/heads/{branch}'))

@@ -246,7 +246,7 @@ class Odd(Pipeline):
         g = zipfile.ZipFile(r['print_file']).read('Metadata/plate_1.gcode').decode(errors='replace')
         centres, tool, what, seen = ap.places((20, 20), 3), None, None, {}
         for line in g.splitlines():
-            if t := re.match(r'T(\d+)\b', line):
+            if t := re.match(r' *T(\d+)\b', line):
                 tool = int(t.group(1)) if int(t.group(1)) < 16 else tool
             elif line.startswith('; FEATURE: '):
                 what = line[11:].strip()

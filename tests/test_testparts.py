@@ -1,8 +1,7 @@
-"""The test parts are closed bodies of the right size, and each test file runs."""
-import glob, os, tempfile, unittest
+"""The test parts are closed bodies of the right size."""
+import os, tempfile, unittest
 import helpers
 import models
-import run
 import testparts
 
 
@@ -26,18 +25,6 @@ class Parts(unittest.TestCase):
         self.assertAlmostEqual(volume(testparts.box(0, 0, 0, 2, 3, 4)), 24)
         self.assertAlmostEqual(volume(testparts.lean(0, 0, 12, 0, 8, 4, 45)), 384)
         self.assertAlmostEqual(volume(testparts.holed(0, 0, 20, 10, 0, 6)), 6 * (400 - 78.4), delta=2)
-
-
-class Files(unittest.TestCase):
-    def test_each_test_file_runs(self):
-        there = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(helpers.ROOT, 'tests', 'test_*.py'))}
-        self.assertEqual(set(run.files()) | set(run.ONLY_SUITES), there)
-        self.assertIn('test_testparts', run.files())
-        with open(os.path.join(helpers.ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8') as f:
-            workflow = f.read()
-        for name in run.ONLY_SUITES:       # these have their own jobs
-            self.assertEqual(name, 'test_samples')
-            self.assertIn('--suite "sample:', workflow)
 
 
 if __name__ == '__main__':

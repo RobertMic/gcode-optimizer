@@ -97,9 +97,6 @@ Back to [FINDINGS.md](../FINDINGS.md).
   needed the lift, `gopt` left it out of the first part and then added a separate vertical move. The print "lifts" became 0.15 s
   slower for 10 travels. `gopt` now keeps the slicer's lift if a later part of the travel needs it. Three slices of real prints
   give the same time and the same number of removed lifts as before, so this travel is rare.
-- **`--smart-hop` can lose time.** Bambu Studio writes one lift during the travel. If only the second part of the travel needs the
-  lift, `gopt` leaves it out of the first part and then adds a separate vertical move. The print "lifts" became 0.15 s slower for 10
-  travels (measured). The plastic is the same. Possible solution: keep the slicer's lift if a later part of the travel needs it.
 
 ## Heat calculation, step 6 of the `accurate` mode (2026-12-19)
 

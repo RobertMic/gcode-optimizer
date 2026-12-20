@@ -8,11 +8,10 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 - `.github/workflows/tests.yml` runs the full suite on Linux machines (`ubuntu-24.04`). The times are below.
 - `detect` lists the samples and starts the jobs: `quick` (nothing is sliced), one `sample` job for each sample and
   each level (quality, speed, strength), and `extra` (unusual input, algorithms on a project,
-  swapping parts, small letters). `compare` then checks the three levels of each sample against each other. `gate` needs all of them.
+  swapping parts, small letters, faults in the page). `compare` then checks the three levels of each sample against each other. `gate` needs all of them.
 - **To add a sample, put its `.3mf` or `.stl` into `tests/samples/` and push.** `detect` finds it, and it gets its three jobs, its
   pictures and its comparison. No list needs a change. `tests/test_docs.py` refuses a name that CI cannot use.
   The jobs are the queue: GitHub runs 20 at the same time and the others wait, so more than five samples make the run longer.
-  swapping parts, small letters, faults in the page). `compare` then checks the three levels of each sample against each other. `gate` needs all of them.
 - A branch that changes only documentation runs `quick` and `gate`. `docs/CLI.md` counts as code, because a slicing test reads it.
 - Each sample job leaves its `look.py` pictures in the run for 7 days: `gh run download RUN_ID -n look-sign.3mf-speed`.
 - It starts by itself when a branch is pushed. A newer push stops the older run of the same branch.

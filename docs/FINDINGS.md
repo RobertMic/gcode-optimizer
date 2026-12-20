@@ -10,15 +10,6 @@ The first experiments are in README.md; the specification of the simulator is do
 - Simulator: version 1 is complete (steps 1 to 5 of the spec). Not done yet:
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.
-  - Decide if the `accurate` mode (steps 6 to 10) is worth the work.
-- Make the optimizer choose speeds from the flow limit of the filament. `settings()` in `scripts/tradeoff.py` uses fixed
-  speeds (300 mm/s for inner walls and infill) and knows only the machine limit. Limit each speed to
-  `filament_max_volumetric_speed` / bead area (layer height and line width), for the slowest filament that prints. Then:
-  report the real speeds, do not slice candidates that differ only above the limit, and calculate the `finish` part of
-  `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
-  - `accurate` mode: step 6 (heat, `scripts/simulate.py`) is done. Next is step 7: shrinkage, then gravity, then the force of the nozzle.
-  - `accurate` mode: steps 6 (heat) and 7 (shrinkage, gravity, force of the nozzle) are done. Steps 8 to 12 of the spec are not started.
-  - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done. Steps 9 to 12 of the spec are not started.
   - `accurate` mode: steps 6 (heat), 7 (shrinkage, gravity, force of the nozzle) and 8 (pressure in the nozzle) are done, and the page (step 10).
     Step 9: the parts and the predictions are ready in [TEST_PARTS.md](TEST_PARTS.md), but only the user can print them. The user will not print ABS for a while (2026-12-20), and PLA waits
     for a new plate. So do not wait for step 9: go on with steps 11 and 12, and call the limits estimates until a part is measured.
@@ -37,11 +28,11 @@ The first experiments are in README.md; the specification of the simulator is do
   - First estimate, free shrinkage from the glass temperature to 23 °C: ABS 0.75%, PLA 0.3%. On 10 mm, the line width, the flow (step 8) and the first layer can matter as much.
   - Bambu Studio has `filament_shrink` for each filament. The installed profiles leave it at 100%, so nothing corrects for ABS.
   - It needs one measured ABS part: a bar of 100 mm, pins and holes.
-- The user wants to merge `simulator-accurate` only when the `accurate` mode is complete (2026-12-19).
-  Until then, these docs are only on that branch, and a session that starts from `main` does not see them. On 2026-12-20 `main` was 15 commits ahead, with conflicts
-  in the develop skill, `docs/CI.md`, this file, `docs/findings/simulator.md` and `tests/run.py`. Keep both sides of each.
-- `gopt --smart-hop` can make a travel 0.015 s slower when only its second part needs the lift ([Simulator](findings/simulator.md)).
-
+- Make the optimizer choose speeds from the flow limit of the filament. `settings()` in `scripts/tradeoff.py` uses fixed
+  speeds (300 mm/s for inner walls and infill) and knows only the machine limit. Limit each speed to
+  `filament_max_volumetric_speed` / bead area (layer height and line width), for the slowest filament that prints. Then:
+  report the real speeds, do not slice candidates that differ only above the limit, and calculate the `finish` part of
+  `quality()` from the real outer wall speed. Details: [Limits](findings/limits.md).
 - Keep new working models in `projects/`. Promote only cases worth repeating to `tests/samples/`.
 - Print a part with a bridge and a part with support on the model. The bridge span and the removal estimate come
   from the shape only. Physical fit also remains unverified.

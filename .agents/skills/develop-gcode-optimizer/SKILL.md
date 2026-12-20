@@ -91,7 +91,6 @@ For a long or heavy computation that is not a test, do not use the Mac: `./dev j
 
 The repository is public: read each new file and each diff before you push, and never commit anything from `projects/`.
 
-After changing Rust, build first: `./dev setup`. If the code needs a new dependency, add its installation to `setup()` in `dev`.
 ### After a change in the simulator
 
 `docs/CI.md`, "What protects what", lists the test for each part. The rules:
@@ -106,7 +105,7 @@ After changing Rust, build first: `./dev setup`. If the code needs a new depende
   3. Try it here: `python3 tests/test_page.py --faults 'WORDS'`. GitHub tries all faults.
   4. Make a page and look at it: `python3 scripts/simulate.py FILE --here --voxel 0.4 --page OUT.html`. Look at a narrow window and at dark colours too.
 
-After changing Rust, build first: `./dev setup`.
+After changing Rust, build first: `./dev setup`. If the code needs a new dependency, add its installation to `setup()` in `dev`.
 After changing the time model: `python3 scripts/calibrate.py runs/n04 runs/polysonic`.
 When `tests/test_scores.py` fails, a score became worse. Find the cause first. Write the record again only if the change is correct (docs/CI.md).
 

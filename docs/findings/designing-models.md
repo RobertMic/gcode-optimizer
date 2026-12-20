@@ -47,14 +47,26 @@ Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pi
   The tape said 10, the calliper photo 9.
 - Two pins 32.5 mm apart went in only with force: the holes are farther apart. The sharpest photo gives distance / hole width
   = 3.49, thus 33.5 to 34 mm. A blurred photo gave 3.61 to 3.67. Use the sharpest photo, and measure along the line through
-  both holes. The new distance (33.8) is not printed yet.
+  both holes. The new distance (33.8) is printed and right.
 - A gauge pin gives the scale for such a ratio. Together they replace a calliper.
 - The 12 mm gauge pin went in fully, so the holes are at least 12 mm deep. The user had guessed 10.
 - The piece with the two pins sat 2.8 mm above the surface that the part must rest on. A tape had given the height of the holes.
   A photo of the printed piece in its place gave the error: the known width of the piece (64.6 mm = 657 px) is the scale.
-  Compare heights at the same distance from the camera. The new height (32.4 in place of 29.5) is not printed yet.
+  Compare heights at the same distance from the camera. The new height (32.4 in place of 29.5) is printed and right.
 - That piece was too short to reach the surface, so the user could only estimate the height. A fit piece must touch each surface
   that sets a dimension. Then the user can feel if it rests or not.
+- The second test piece (same day, same settings) lies flat on both surfaces. A split pin of 9.7 mm in a hole of about 9.6 mm
+  goes in with a little force and "stays super well". Vibration over a long time is not tested.
+- Two small test prints (30 minutes or less each, without heating) replaced the calliper.
+- The pins lie flat, so the layers set their height. We measured the pins in the G-code of the fit test (0.6 hot end, 0.42 mm
+  layers) and of the full part at 0.6 / 0.18 and 0.4 / 0.12. Width and distance agree within 0.05 mm. The height differs by
+  -0.18 to +0.24 mm. So another hot end or layer height changes this fit only a little. The other two are not printed yet.
+- For the full part, `--want strength,speed` chose 0.3 mm. `--speed 100 --quality 0 --strength 40 --body functional` gave the
+  tested 0.42 with the same 4 walls and 40% infill.
+- With strength first and quality second (`--strength 100 --quality 60 --speed 10 --body solid`), the 0.6 and 0.4 hot ends have the
+  same strength score (81). The 0.4 gives quality 84 in place of 72, and 2h51m in place of 2h01m. The 0.2 needs 11 hours.
+- `--keep layer_height` on our own `_project.3mf` (0.6 hot end) failed: "too large line width 0.570000". Probable cause: the tool
+  also slices for the 0.2 hot end, and the 0.57 mm lines stay in that project.
 
 ## Other ways (read on the web, 2026-12-19; not tried)
 

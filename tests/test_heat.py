@@ -50,6 +50,7 @@ class Heat(unittest.TestCase):
         fast, accurate = examine(text)[1], examine(text, None, *HERE, '--voxel', '0.4')[1]
         self.assertIn('voxel_mm', accurate.pop('heat'))
         self.assertIn('warp', accurate.pop('shape'))
+        self.assertIn('factor_s', accurate.pop('pressure'))
         for r in (fast, accurate):
             r.pop('file'), r.pop('limits_from')
         self.assertEqual(fast, accurate)

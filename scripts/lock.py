@@ -20,14 +20,9 @@ PRINT     a finished .gcode.3mf or a .gcode from Bambu Studio.
 What a lock holds, and where it applies: docs/REGIONS_SPEC.md, section 3. A lock of a private model is private too.
 Contacts nothing and slices nothing. Exit code 0, or 1 with a message.
 """
-import sys
-if sys.version_info < (3, 11):      # macOS's own python3 is older
-    import os
-    new = '/opt/homebrew/bin/python3'
-    if os.path.exists(new) and os.path.realpath(sys.executable) != os.path.realpath(new):
-        os.execv(new, [new] + sys.argv)
-    sys.exit('needs Python 3.11 or newer')
-import argparse, json, math, os, re, tempfile, zipfile
+import environment
+environment.newer_python()
+import argparse, json, math, os, re, sys, tempfile, zipfile
 import xml.etree.ElementTree as ET
 
 from make_print import Failed, gbench

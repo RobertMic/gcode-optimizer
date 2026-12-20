@@ -228,6 +228,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `scripts/config.py` | Shows `[loaded]` and the inventory with its ids |
 | `scripts/config.py loaded hotend=0.4 A4=pla-jade-white` | Records a swap the user made |
 | `scripts/look.py LEFT [RIGHT] [--out DIR] [--crop X,Y,W,H] [--spots N] [--plate N]` | Draws one print or compares two; says how much detail is missing |
+| `scripts/measure.py PRINT... [--box=X0,Y0,Z0,X1,Y1,Z1] [--gap MM] [--plate N]` | Measures pins, walls and gaps in the G-code; compares a full part with a fit test that was good |
 | `scripts/make_print.py PROJECT.3mf OUT.gcode.3mf [--plate N] [--gopt "ARGS"] [--tip MM] [--strict]` | Slice, reorder, check, package with the project's own settings |
 | `scripts/represet.py PROJECT.3mf MACHINE PROCESS FILAMENT` | Prints the overrides that move a project to other presets |
 | `scripts/sweep.py PROJECT.3mf OUTDIR VARIANTS.json --limits REF [--ref NAME] [--flag k=v]` | Slices and times many variants; `--limits self` uses each one's own |

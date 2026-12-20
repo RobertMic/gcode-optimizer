@@ -16,6 +16,8 @@ Find out, from the text and photos, then ask the user one time for all that is m
 - Each real object that it touches or goes around, and how it is put in and taken out.
 - Loads, vibration, heat, water, food. These decide the material and the print direction.
 - Measurements. Say for each one where to put the caliper. Ask only for those that a requirement needs.
+  For two holes ask for the width of one hole, and outer edge to outer edge across both. No caliper is needed: a tape gives
+  about 1 mm, and the test fit (step 7) finds the rest.
 
 Never read a dimension from a photo and use it as a fact. Use `guess(value, 'what to measure')` for it.
 Look for the traps in the photos: a button, a cable, a curved edge, a part that moves.
@@ -69,20 +71,42 @@ If you find a fault, add the check that finds it.
 
 - `orient(p)` turns the part for the print. Layers are weakest when they are pulled apart: lay pins and hooks flat.
 - The tool notes overhangs. Remove them with a 45° slope or another print direction. If one stays, say so: it needs support.
-- Gap on each side for parts that meet: 0.2 mm tight, 0.4 mm easy. These are first values. Correct them after the test fit.
+- Gap on each side for parts that meet: 0.2 mm tight, 0.4 mm easy (first values), 0.5 mm for a round object that goes in and out
+  by hand (printed, good). Correct them after the test fit.
+- A pin that must grip a hole: split it, and make it 0.1 mm thicker than the hole (printed, good). For two holes, make one pin round and
+  one lens-shaped, so that a small error in the distance does not stop it. `docs/findings/designing-models.md` says how.
+- A split pin that lies flat needs support in its slot: slice with `--supports everywhere`.
 - A pin under 5 mm, a snap hook and a screw thread in plastic are weak. Prefer a real screw where the object has a thread.
 - Nothing here calculates strength. Say so if the part carries a load that can do harm.
 
 ## 7. Test fit
 
 While a guess is left, the output is `NAME_draft.3mf`. Do not prepare the full print from it.
-For a tight fit, first make a small model that holds only the area that must fit, and print that. Ask the user what they
-measured on it, then put the value in `PARAMS`. Write a gap that worked, with filament and hot end, in `docs/findings/designing-models.md`.
+For a tight fit, first make a small model that holds only the area that must fit, and print that:
+
+- Load the full model's script and cut the piece from it. Then both always have the same sizes.
+- The piece must touch each surface that sets a dimension. If not, the user can only estimate the error.
+- For a hole of unsure width add gauge pins: loose, each with its own grip and its size on it, 0.2 mm apart.
+- Use the plastic of the final part. Slice with `--want speed`, and tell the user how long it takes.
+
+Ask the user what goes in, what is loose and what does not touch. A photo of the piece in its place also helps: its known width is the
+scale. Put the result in `PARAMS` and print the piece again until it fits. Then remove the `guess()`.
+Write a gap that worked, with filament and hot end, in `docs/findings/designing-models.md`.
 
 ## 8. Hand over
 
 Tell the user what was checked, what was not, and which print direction the model has. Show the picture.
-Then follow `.agents/skills/optimize-3d-print/SKILL.md` with `projects/NAME.3mf`. A functional part usually needs `--want strength`.
+Before you slice the full part, agree with the user on the order of strength, quality and speed, and ask if they will change the hot end.
+A functional part usually needs strength first. Do not choose a faster setting only because the test fit used it.
+Then follow `.agents/skills/optimize-3d-print/SKILL.md` with `projects/NAME.3mf`.
+
+If the hot end or the layer height is not that of the good test fit, compare the two in the G-code before the user prints:
+
+```bash
+python3 scripts/measure.py prints/TEST/TEST.gcode.3mf prints/NAME/NAME.gcode.3mf --box=X0,Y0,Z0,X1,Y1,Z1
+```
+
+A difference in the fit of more than about 0.2 mm is a reason to print the test again. After the print, ask how it fits and write it down.
 
 ## Packages
 

@@ -4,8 +4,8 @@ Back to [FINDINGS.md](../FINDINGS.md).
 
 ## Our tool (2026-12-19)
 
-- The LLM writes a build123d script. `cad/design.py` checks it. The first printed part was a fit test: see below. The
-  gaps in the skill (0.2 mm tight, 0.4 mm easy) are still first values.
+- The LLM writes a build123d script. `cad/design.py` checks it. Two fit tests are printed: see below.
+  The gaps of 0.2 mm (tight) and 0.4 mm (easy) in the skill are still first values. 0.5 mm for a cup is tested.
 - `scripts/` stays without packages. `uv` keeps Python 3.12 and the packages in `cad/.venv` (452 MB).
 - build123d 0.15 does not install VTK. The pictures come from our own numpy and Pillow code.
 - Measured on the Mac: the first import of build123d took 36 s. After that a check takes about 2.7 s, or 4.1 s with pictures.
@@ -21,8 +21,8 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - A calliper photo with a dark display gives only about 1 mm from the scale. For a tight fit, ask for the number on the display.
 - Ask for hole spacing as two numbers: the width of one hole, and outer edge to outer edge across both holes. The spacing is the
   second minus the first.
-- A pin that must grip: split it, and make it 0.2 mm thicker than the hole. Check the stand without the pins for overlap, and
-  check that the pins do overlap the hole. Not printed yet.
+- A pin that must grip: split it, and make it 0.1 mm thicker than the hole (9.7 mm in about 9.6 mm is right). Check the stand without the pins for overlap, and
+  check that the pins do overlap the hole.
 - A fit test can load the full model script and cut a piece from it. Then both always have the same sizes.
 - A spoken tape size is rounded ("about 1 cm"). Compare it with a ratio in a photo: distance between two holes divided by
   the hole width does not need a scale. Here the photo showed an error of 2 mm in the spoken sizes.
@@ -34,7 +34,8 @@ Back to [FINDINGS.md](../FINDINGS.md).
   finds the hole width without a calliper. Make each pin loose, with its own grip: in a row on one bar, the other pins hit the
   wall and no pin goes in. Check a gauge in use too, with the machine around it, not only its shape.
 - A split pin that prints on its side has a slot that is open on two sides. `--supports auto` gives support from the plate
-  only, so the upper half of the pin had none. `--supports everywhere` gave support in the slot. Not printed yet.
+  only, so the upper half of the pin had none. `--supports everywhere` gave support in the slot. Both
+  test pieces were printed with it.
 - Print the fit test in the same plastic as the final part. The preset for Bambu ABS has `filament_shrink` 100%, so the
   slicer does not correct shrinkage, and a size that fits in PLA can be different in ABS.
 
@@ -57,10 +58,13 @@ Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pi
   that sets a dimension. Then the user can feel if it rests or not.
 - The second test piece (same day, same settings) lies flat on both surfaces. A split pin of 9.7 mm in a hole of about 9.6 mm
   goes in with a little force and "stays super well". Vibration over a long time is not tested.
-- Two small test prints (30 minutes or less each, without heating) replaced the calliper.
-- The pins lie flat, so the layers set their height. We measured the pins in the G-code of the fit test (0.6 hot end, 0.42 mm
+- Two small test prints (about 30 minutes each, without heating) replaced the calliper.
+- The pins lie flat, so the layers set their height. `scripts/measure.py` measured them in the G-code of the fit test (0.6 hot end, 0.42 mm
   layers) and of the full part at 0.6 / 0.18 and 0.4 / 0.12. Width and distance agree within 0.05 mm. The height differs by
-  -0.18 to +0.24 mm. So another hot end or layer height changes this fit only a little. The other two are not printed yet.
+  -0.18 to +0.24 mm. So another hot end or layer height changes this fit only a little. The full part is not tried yet:
+  write here how it fits. The two halves of a split pin count as two bodies; `--gap 4` joined them.
+- The LLM chose the sliders for the full part without a question, to keep the tested layer height. The user wanted strength, then
+  quality, and could change the hot end. Ask for the priorities first. The G-code can show if the fit changes.
 - For the full part, `--want strength,speed` chose 0.3 mm. `--speed 100 --quality 0 --strength 40 --body functional` gave the
   tested 0.42 with the same 4 walls and 40% infill.
 - With strength first and quality second (`--strength 100 --quality 60 --speed 10 --body solid`), the 0.6 and 0.4 hot ends have the

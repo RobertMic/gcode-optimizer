@@ -31,9 +31,12 @@ Ask the assistant for the part, with photos. It follows `.agents/skills/design-3
 2. It writes a script in `projects/`. `cad/design.py` builds the model, checks each requirement with numbers and draws it.
 3. It repeats this until all checks pass. Values that nobody measured give only a `_draft.3mf`.
 4. You print a small piece to test the fit and tell the assistant what you measured.
-5. The 3MF goes through the steps above.
+5. While the design changes, `./dev examine` slices each version on GitHub and says how fast, good and strong it is, what can go wrong, and what
+   changed since the version before. A private model goes there encrypted.
+6. The 3MF goes through the steps above.
 
-The checks show shape, fit and free space. They do not show strength.
+The checks of the design show shape, fit and free space. They do not show strength. The examination gives a score for strength, to compare
+two versions. It is not a load in newtons.
 
 ## Keeping a fit that works
 
@@ -254,6 +257,9 @@ To see the heat and the movement of a print, make a page and open it in a browse
 ```bash
 python3 scripts/simulate.py prints/NAME/NAME.gcode.3mf --here --page prints/NAME/simulation.html
 ```
+
+This `accurate` mode is a first version. No test print has proved its numbers, so use it to compare two versions of a print.
+The test parts in [TEST_PARTS.md](TEST_PARTS.md) must show how good it is.
 
 It uses 2 cores for up to 30 minutes; `--estimate` in place of `--here` says how long. The page has the print in 3D, a slider for the layers
 and a list of the risks. It needs no internet. It contains the form of your model, so keep the page of a private model on this Mac.

@@ -188,4 +188,5 @@ Done on 2026-12-19: one job for each sample and level, caches for Bambu Studio a
 does not know it. It uses at most 6 of the 20 jobs that can run at the same time, as a run of the tests needs 14.
 
 - How to use it, anonymizing and encryption: `.agents/skills/run-remote-job/SKILL.md`.
+- `./dev examine MODEL` is such a job: it slices one version of a model and says how good it is ([CLI.md](CLI.md)).
 - What we measured, and the other options that we compared: [Remote jobs](findings/remote-jobs.md).

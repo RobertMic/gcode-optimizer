@@ -7,6 +7,9 @@ Makes faster prints for one Bambu Lab X1 Carbon. To prepare a print, follow
   because `printers/` will have the data of other printers later (docs/SIMULATOR_SPEC.md, section 20).
 - The simulator has two modes. `gbench` is the `fast` mode (limits, collisions, scores). `scripts/simulate.py` is the `accurate` mode (heat, movement
   of the plastic, pressure in the nozzle), and `--page` shows it in a browser. What exists and what is not proved: docs/findings/simulator.md.
+- **The `accurate` mode is a first version. No real print has proved it.** Tell the user this with each of its numbers. Only measured test parts
+  can prove it (docs/TEST_PARTS.md). Do not change its limits without a measurement.
+- `./dev examine MODEL` says how fast, good, strong and risky a version of a model is. It slices on GitHub: use it while a design changes.
 - `config.toml` is the user's: `[inventory]` is everything they own, `[loaded]` what is on the printer now.
 - The tool may suggest swapping parts, but only the user decides. Whatever they decline, there must still be a file
   for what is loaded.

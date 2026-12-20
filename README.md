@@ -12,6 +12,10 @@ swapping parts, reading the printer, and the tests (quick ones here, the full su
 `.agents/skills/design-3d-model/SKILL.md` to design a new model.
 Every command is in **[docs/CLI.md](docs/CLI.md)**, everything learned so far in **[docs/FINDINGS.md](docs/FINDINGS.md)**.
 
+**The `accurate` mode of the simulator is a first version.** It calculates heat, shrinkage and the pressure in the nozzle, but its limits are
+estimates: no test print has proved them. Real prints must do that first. [docs/TEST_PARTS.md](docs/TEST_PARTS.md) has the parts, the predictions
+and what to measure. Until then, use it to compare two versions of a print, not as a fact.
+
 Keep working models in `projects/` (create it locally if needed). Git ignores this folder, and tests,
 CI and verification runs skip it. Generated files go in `prints/`. If a model exposes a bug or an
 interesting result worth checking again, move the source model into `tests/samples/` and commit it.
@@ -188,6 +192,7 @@ scripts/
   swaps.py       which parts to swap for a better print, and the question to ask
   anonymize.py   a copy of a model without names and texts, for ./dev job
   printer.py     what is loaded in the printer (one status request over the local network; read-only)
+  examine.py     one version of a model → checks, speed, quality, strength and risks; ./dev examine runs it on GitHub
   filaments.py   presets per hot end, colours → slots, merging colours that share a slot
   tradeoff.py    the speed/quality/strength sliders: settings, scores, search
   models.py      STL/3MF readers
@@ -209,7 +214,7 @@ scripts/
 cad/             makes new models; the only part with Python packages (build123d, installed by uv)
   design.py      runs a model script, checks its geometry, draws it, writes a 3MF
   template.py    an example to copy to projects/
-dev              ./dev new, ci, merge, clean: the worktree of a change to this tool, from start to merge; ./dev job: a command on GitHub
+dev              ./dev new, ci, merge, clean: the worktree of a change to this tool, from start to merge; ./dev job: a command on GitHub; ./dev examine: a model on GitHub
 tests/           python3 tests/run.py --quick; GitHub runs models in tests/samples/ through the whole tool (docs/CI.md)
 config.toml      your inventory, what is on the printer, and default priorities
 runs/            every slice and optimised file from the experiments

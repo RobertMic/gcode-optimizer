@@ -10,6 +10,8 @@ description: Run a heavy or long computation of gcode-optimizer on GitHub's mach
 ## When to use it
 
 - Use it for all that slices, and for long computations: `compare.py`, sweeps, many models, many settings.
+- To see if a version of a model prints fast, good, strong and without risk, use `./dev examine MODEL`: a job that is ready, with one report
+  (docs/CLI.md, "Examine a model while you design it"). It has `--private` too.
 - Do not use it for the tests (`./dev ci`), for work of a few seconds, or for something that needs the printer, the keychain or a window.
 - `autoprint.py` prepares a print on the Mac, as the optimize-3d-print skill says. Do not move that to GitHub by yourself.
 - GitHub's terms permit only work that belongs to this project. Tests of algorithms and settings clearly fit. Regular preparation of the
@@ -65,6 +67,7 @@ On the machine, the command starts in the project folder and has:
 - To stop a job: `gh run cancel RUN`, then `./dev job --get RUN`.
 - It refuses a command that names `projects/`, `prints/`, `runs/`, the home folder or the name of a sent file. Use `$IN` and `$OUT`.
   Do not go around this check: the command is public.
+- It refuses a file that is already sliced: nothing can clean G-code. Send the project, or use `--private`.
 - It refuses to send commits that have private names or that break the rules of the docs.
 - Two slices of one model are not exactly equal: up to 12 s in a print of 3h44m. Check a small gain on 3 machines.
 - A change of `job.yml` works on its branch. GitHub starts only workflows whose file name is also in `main`.

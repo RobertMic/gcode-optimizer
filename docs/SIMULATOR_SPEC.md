@@ -463,35 +463,33 @@ We can try algorithms after step 3.
 
 ## 19. Examination of a candidate on GitHub
 
-This section is for step 11. It does not exist yet.
+This section is for step 11. It exists: `./dev examine` and `scripts/examine.py` (2026-12-20).
 
 The simulator must also examine the models that a person makes now, not only the samples in the repository.
-A full examination is too much work for the Mac. GitHub can do it at no cost, but then the model is public.
+A full examination is too much work for the Mac. GitHub can do it at no cost, but then the model is public or encrypted.
 
 The sequence for a new model:
 
-1. An LLM or a person makes a candidate, a 3MF file. (A `create model` workflow is planned.)
-2. A command sends the candidate to GitHub. CI slices it, does the hard checks and, if necessary, the `accurate` mode.
+1. An LLM or a person makes a candidate, a 3MF file (the design-3d-model skill).
+2. `./dev examine` sends the candidate to GitHub. A machine slices it, does the hard checks and, if necessary, the `accurate` mode.
 3. The command shows the result for strength, speed and quality, and the risks.
-4. The LLM or the person changes the model and starts again.
+4. The LLM or the person changes the model and starts again, with `--ref` and the result before.
 
-Example: `./dev examine projects/part/part.3mf --accurate`
+Example: `./dev examine projects/part.3mf --accurate --ref runs/jobs/20261220-160000`
 
-- **19.1** The input is a project (`.3mf`) or a slice (`.gcode.3mf`, `.gcode`). CI slices a project.
-- **19.2** Before each upload, the command must say that the model becomes public, and which file it sends. It must not send the file
-  until the user agrees. An option can give this agreement in advance for one file, but not for all files.
-- **19.3** The command must remove personal data from the file: the author, the description, the path and the name. The branch and the job must
-  have a neutral name.
-- **19.4** The command makes a temporary branch from the commit that the user has now. The branch has only one more commit, with the candidate.
-  Nobody can merge this branch. `./dev merge` and the `gate` job must refuse it.
-- **19.5** The job is a different workflow from the tests. It has a time limit and it does not use secrets.
-- **19.6** The depth of the examination is an option: `fast`, `accurate`, or the full suite.
-- **19.7** The result is one JSON report and a short text. They have the data of section 12: checks, scores, risks, and the heat calculation.
-  With `--ref`, they show the differences from the version before.
-- **19.8** The command removes the temporary branch after it gets the result, and also after an error. `./dev clean` removes the branches that stay.
-- **19.9** A removed branch is not a secret. Other persons can have a copy, and GitHub can keep the data. The message of 19.2 must say this.
-- **19.10** With `--here`, the same command does the same work on this computer and sends nothing. This is the only way for a private model.
-  It uses 2 cores at most. It must say before it starts how much time it needs.
+- **19.1** The input is a model (`.3mf`, `.stl`) or a slice (`.gcode.3mf`, `.gcode`). The machine slices a model with `autoprint.py`.
+- **19.2** The command uses `./dev job` (the run-remote-job skill). The decision of the user (2026-12-19) applies: a model goes there without names,
+  or encrypted with `--private`. So the command does not ask for each upload.
+- **19.3** `./dev job` removes personal data: the author, the description, the path and the name. The branch and the job have neutral names.
+  Nothing can clean a slice, so a slice needs `--private`. Without it, the command stops and sends nothing.
+- **19.4** `./dev job` makes a temporary branch with one more commit. It removes the branch after it gets the results.
+- **19.5** The job is a different workflow from the tests. It has a time limit. `gate` does not know it.
+- **19.6** The depth is an option: the `fast` mode, or also the `accurate` mode. More options of `autoprint.py` can go after `--`, for example `--tries 45`.
+- **19.7** The result is one JSON report and a short text: checks, scores, risks with the worst place of each, and the heat, movement and pressure.
+  With `--ref`, the command also shows the differences from an older examination. The computer of the user makes this comparison; the old report is not sent.
+- **19.8** The search must not depend on the speed of the machine. So the number of tries sets its length, not the time.
+- **19.9** A removed branch is not a secret. Other persons can have a copy. Use `--private` for a model that must stay private.
+- **19.10** With `--here`, the same command does the same work on this computer and sends nothing. The `accurate` mode uses 2 cores at most.
 - **19.11** The tests with the samples stay. They protect the tool. This command examines a model.
 
 ## 20. Printer data

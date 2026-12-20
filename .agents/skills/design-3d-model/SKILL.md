@@ -17,7 +17,7 @@ Find out, from the text and photos, then ask the user one time for all that is m
 - Loads, vibration, heat, water, food. These decide the material and the print direction.
 - Measurements. Say for each one where to put the caliper. Ask only for those that a requirement needs.
   For two holes ask for the width of one hole, and outer edge to outer edge across both. No caliper is needed: a tape gives
-  about 1 mm, and the test fit (step 7) finds the rest.
+  about 1 mm, and the test fit (step 8) finds the rest.
 
 Never read a dimension from a photo and use it as a fact. Use `guess(value, 'what to measure')` for it.
 Look for the traps in the photos: a button, a cable, a curved edge, a part that moves.
@@ -79,7 +79,24 @@ If you find a fault, add the check that finds it.
 - A pin under 5 mm, a snap hook and a screw thread in plastic are weak. Prefer a real screw where the object has a thread.
 - Nothing here calculates strength. Say so if the part carries a load that can do harm.
 
-## 7. Test fit
+## 7. Examine the print
+
+Slice each version that changes the print, on GitHub and not on the Mac, and read what is fast, strong and risky. Start it in the background, from
+the main checkout:
+
+```bash
+./dev examine projects/NAME.3mf --accurate --private -- --want strength
+```
+
+- Without `--private` the model is public. Use `--private` for all that a person could connect with the user, and if you are not sure.
+- It uses `[loaded]` of the last commit. Give the plastic if it matters: `-- --filament "Bambu ABS"`.
+- For the next version add `--ref runs/jobs/ID` of the one before: it lists only what changed.
+- Change the model for a hard check that fails (or the settings), for a risk, or for a lower score in what the part needs. Then examine it again.
+- The risks with "accurate" come from a first version of the simulator that no test print has proved. Use them to compare two versions. Never
+  tell the user that a part will or will not come loose, only that the simulator predicts it.
+- It makes no file to print with. `docs/CLI.md` explains the fields of the report.
+
+## 8. Test fit
 
 While a guess is left, the output is `NAME_draft.3mf`. Do not prepare the full print from it.
 For a tight fit, first make a small model that holds only the area that must fit, and print that:
@@ -93,7 +110,7 @@ Ask the user what goes in, what is loose and what does not touch. A photo of the
 scale. Put the result in `PARAMS` and print the piece again until it fits. Then remove the `guess()`.
 Write a gap that worked, with filament and hot end, in `docs/findings/designing-models.md`.
 
-## 8. Hand over
+## 9. Hand over
 
 Tell the user what was checked, what was not, and which print direction the model has. Show the picture.
 Before you slice the full part, agree with the user on the order of strength, quality and speed, and ask if they will change the hot end.

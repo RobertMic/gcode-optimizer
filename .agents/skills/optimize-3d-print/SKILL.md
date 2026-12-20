@@ -40,8 +40,10 @@ for project settings the user wants preserved.
 
 If `risks` has `short_layer_time` (R3) and the user wants to know more, offer `python3 scripts/simulate.py FILE --estimate`. Then, only
 if they agree, the same with `--here`: it uses 2 cores for up to 30 minutes and shows if the small area really stays soft. It also calculates if the part comes off the plate, sags or moves into the path of the
-nozzle. Tell the user that these movement results have low confidence: no real print has confirmed them.
+nozzle. Tell the user that these movement results have low confidence: this mode is a first version and no real print has confirmed it (docs/TEST_PARTS.md).
 If the user wants to see the result, add `--page prints/NAME/simulation.html` and give them the file. It contains the form of the model: do not publish the page of a private model.
+
+To compare versions of a model that is not finished, use `./dev examine` (the design-3d-model skill, step 7): it slices on GitHub and makes no file to print with.
 
 If the report says `WRONG MATERIAL`, say this first: the file is not for the plastic that the user asked for. Give the reason from the report, and
 what they can change (plate, spool or hot end). Do not present that file as the result they asked for.

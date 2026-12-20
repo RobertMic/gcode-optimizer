@@ -354,7 +354,40 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `./dev clean NAME`, `./dev update` | Removes a merged worktree and its branch; brings the main checkout to the latest `main`. All `./dev` commands: exit 0 done, 1 stopped (the last line says why), 2 wrong use |
 | `./dev job [NAME] [--send FILE ...] [--private] [--machines N] [--minutes N] [--no-wait] -- COMMAND` | Runs a command on GitHub's machines and gets its results into `runs/jobs/`. Not a test. Everything is public, except with `--private`: `.agents/skills/run-remote-job/SKILL.md` |
 | `./dev job --get RUN` | Waits for a job that is started, gets its results and removes its branch |
+| `./dev examine [NAME] FILE [--accurate] [--private] [--here] [--ref OLD] [--plate N] [--minutes N] [--no-wait] [-- OPTIONS]` | Says what is fast, good, strong and risky in one version of a model: one slice, on GitHub. See below |
+| `scripts/examine.py FILE --out FOLDER [--accurate] [--here] [--voxel MM] [--plate N] [-- OPTIONS]` | The same work without GitHub; `./dev examine` starts it there. `--compare OLD NEW` shows what changed between two examinations |
 | `./dev key [--new\|--replace]` | Says if the key for `--private` is in the keychain and on GitHub, makes it, or replaces it. Never shows it |
 | `scripts/anonymize.py IN.3mf\|IN.stl OUT` | A copy of a model without names, texts, pictures and dates. `./dev job --send` does this by itself |
 | `gh workflow run tests.yml --ref BRANCH [-f only=all\|quick\|NAME]` | The tests on GitHub, by hand. A push starts them by itself (docs/CI.md) |
 | `gh run watch RUN_ID --exit-status`, `gh run view RUN_ID --log-failed` | Waits for a run; shows what failed |
+
+### Examine a model while you design it
+
+```bash
+./dev examine projects/MODEL.3mf --accurate --private
+```
+
+This is a test of the design. It makes no file to print with. It slices the model one time, with the settings that `autoprint.py` finds in 15 tries for what
+`[loaded]` of `config.toml` says **in the last commit**, and not in your changed file. Options after `--` go to `autoprint.py`; they can also choose other parts:
+`-- --want strength --use 'hotend=0.4,plate="Engineering Plate"' --filament "Bambu ABS"`. These options are public, also with `--private`. The last one of two equal options applies, so `-- --tries 45` searches longer.
+
+| Option | Effect |
+|---|---|
+| `--accurate` | Also the `accurate` mode: heat, shrinkage, pressure, and `page.html`. No test print has proved its numbers: compare two versions with it |
+| `--private` | Encrypts the model and the results. Necessary for a file that is already sliced, as nothing can clean it |
+| `--here` | Does the work on this computer, slowly, and sends nothing. The results go to `runs/examinations/ID` |
+| `--ref OLD` | Also says what changed since an older examination. OLD is its folder, such as `runs/jobs/ID`. It is not sent |
+| `--plate`, `--minutes`, `--no-wait` | The plate of the project (1); the time limit (60); only start it, then get it with `./dev job --get RUN` |
+
+The results are in `runs/jobs/ID/out-0`: `examination.md` (also shown at the end of the command), `examination.json`, `page.html`, and the slice in `print/`.
+`examine.py` ends with 0 (done), 1 (a hard check failed) or 2 (it could not examine all of it). `./dev examine` then ends with 1.
+
+| Field of `examination.json` | Content |
+|---|---|
+| `checks` | `result` (`ok` or `fail`) and `failed`: each hard check or limit that failed, with the first place |
+| `speed` | `seconds`, `with_heating_seconds`, `layers`, `filament_changes`, `parts_of_the_time` |
+| `quality`, `strength`, `colour` | `score` from 0 to 100, as in `report.json`. A slice has no `colour` |
+| `setup` | Hot end, layer height, plate, filaments, support |
+| `risks` | One entry for each kind: `risk`, `kind`, `from`, `count`, and `worst` (value, limit, unit, confidence, layer, position) |
+| `accurate` | Temperatures, tension on the plate, lift of the corners, force on the nozzle, uneven walls, and its own `risks` |
+| `error`, `incomplete` | Why there is no result, or why a part of it is missing |

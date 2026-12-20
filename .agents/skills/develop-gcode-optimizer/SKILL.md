@@ -9,7 +9,8 @@ description: Change, fix, extend or test the gcode-optimizer project itself (its
 
 1. Read `AGENTS.md` and `docs/FINDINGS.md`. Its "To do next" is where the last session stopped.
 2. Make your own worktree and branch, as the next section says. Do this before the first edit.
-   `docs/SIMULATOR_SPEC.md` specifies the simulator in `gbench`. Version 1 (`fast`) and steps 6 to 10 of the `accurate` mode exist.
+   `docs/SIMULATOR_SPEC.md` specifies the simulator. No test print has proved its `accurate` mode: read `docs/TEST_PARTS.md` before
+   you change one of its limits.
    `docs/FINDINGS.md` says which steps are open, `docs/findings/simulator.md` why it is made this way.
    One change must not include an algorithm and also a check, a limit, a material file or a fault file (13.2).
 3. For more than a few small edits, split the work as `.agents/skills/delegate-work/SKILL.md` describes.

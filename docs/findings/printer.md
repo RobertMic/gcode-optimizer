@@ -24,6 +24,6 @@ Back to [FINDINGS.md](../FINDINGS.md).
   There is no reading from a print yet.
 - 2026-12-20. The printer's menu has no PolySonic. The slot then stays on its old setting (here PolyLite, clear), and `printer.loaded` believes that
   before `[loaded]` in config.toml. `--use A4=polysonic-white` puts the right spool in place (tested with `swapped_in`; not yet in a full
-  slice). It is necessary for each print. Plan, not built: `[loaded]` becomes an overlay on the
-  printer's report ([to do next](../FINDINGS.md)).
+  slice). It is necessary for each print. This is correct: `[loaded]` counts only for a slot
+  that the printer reports as unknown ([the user's rules](../FINDINGS.md)).
 - 2026-12-20. A Silk Gold spool with an RFID tag reports #FFC600. The inventory has #E5B03D, so the tool did not recognise it: `--use A1=silk-gold`.

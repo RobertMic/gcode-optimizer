@@ -35,13 +35,21 @@ The first experiments are in README.md; the specification of the simulator is do
 - One entry point for slicing (the user agreed on 2026-12-20, to do later). `autoprint.py` is that entry point: the caller gives a model and
   the priorities, and must not need to know about Bambu's slicer, the search or `gopt`. In one session the LLM still had to do
   these by hand. Do them in this order:
-  1. Spools (the user's rules, 2026-12-20; they replace the idea that config.toml wins for a slot without an RFID tag):
-     - The printer is the source of truth. If it says that a slot holds a spool, then the slot holds it.
-     - `[loaded]` is an overlay on the printer's report, not a second list of what is loaded. It is an added step that says what an unknown spool is.
-     - Example: A4 has PolySonic, but the printer's menu does not, so it reports PolyLite, clear. The overlay says: this report in A4 means `polysonic-white`.
-     - Proposal, not yet agreed: an entry keeps the report that it explains (slot, filament id, colour). If the report changes, the entry does
-       not apply, and the tool says so. A spool with a Bambu tag needs no entry. The same entry can explain Silk Gold, which reports #FFC600.
-     - To decide: what `[loaded]` does when the printer is off. Now it is the fallback.
+  1. Spools (the user's rules, 2026-12-20). `[loaded]` in config.toml is an overlay on the printer's report. The printer is the source of truth:
+
+     | The printer reports for the slot | config.toml says | Use |
+     |---|---|---|
+     | A named spool | Something else | The printer. config.toml is wrong: say so. |
+     | Unknown | A spool of another brand | config.toml. This is its only purpose. |
+     | Unknown | A Bambu spool | Nothing. config.toml is wrong, because the printer knows Bambu spools: say so. |
+
+     - `printer.loaded` already does rows 1 and 2. Row 3 is not built: now it believes config.toml.
+     - A4 with PolySonic, reported as PolyLite, is row 1. The overlay does not help until the slot is unknown on the printer. Until then use `--use`.
+     - To check: that an empty slot does not look the same as an unknown spool (`slots()` skips each slot without `tray_type`), and that Bambu Studio
+       can print from an unknown slot.
+     - To decide: if "Generic PLA" counts as unknown, and what `[loaded]` does when the printer is off (now it is the fallback).
+     - Silk Gold reports #FFC600, not #E5B03D. That is an error in the match with the inventory, not a job for the overlay.
+
      Find spools with a special look by colour: gray gave olive ABS, not the gray Sparkle
      ([choosing](findings/choosing.md)).
   2. Copies: an option such as `--copies 4`, or one copy for each colour. Now it needs a second model script.

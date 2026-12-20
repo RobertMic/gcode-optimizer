@@ -39,6 +39,10 @@ The first experiments are in README.md; the specification of the simulator is do
      ([printer](findings/printer.md)). Find spools with a special look by colour: gray gave olive ABS, not the gray Sparkle
      ([choosing](findings/choosing.md)).
   2. Copies: an option such as `--copies 4`, or one copy for each colour. Now it needs a second model script.
+     Each copy must be its own object. `fresh_project` makes one object of all parts, so Bambu Studio printed all five brims in one colour
+     (2026-12-20). A project with one object for each copy gave each brim its own colour. `gopt` and `gbench` accept it.
+     `--colours any` does not keep the number for each colour: 1 gray and 2 gold became 2 gray and 1 gold. Name the colours with
+     `--colours '#E5B03D,#FFFFFF'`: gold and white then went to Silk Gold and PolySonic. Gray with Sparkle in one list is not tested.
   3. Plate: when the filament may not go on the loaded plate, stop with a clear warning that names the plate to put on. The LLM must tell the user,
      who changes it by hand. Now the slicer fails with "Engineering Plate does not support filament 1". Never change the plate
      silently. Do not store damaged areas of a plate in config.toml: the user does not want it, because damage is not common.

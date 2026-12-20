@@ -15,4 +15,5 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - `look.py` counts detail that is missing, not letters that fill in. On the 0.6 mm hot end the boarding pass reads 0.16% missing while its smallest text is
   hard to read ("BOARDING" looks like "BOAPDING"). Look at the picture, not only the percentage.
 - 2026-12-19. A gray model with `--colours` gray was planned in olive ABS, although the user owns a gray Sparkle spool. For a spool with a special look, give
-  its name: `--filament "Bambu PLA Sparkle"`. For a plate with more colours, use `--colours any` and one `--use` for each slot.
+  its name: `--filament "Bambu PLA Sparkle"`. For a plate with more colours, use one `--use` for each slot and name
+  the colours: `--colours '#E5B03D,#FFFFFF'` (2026-12-20). Do not use `--colours any` there: it can exchange the spools of two groups.

@@ -110,5 +110,5 @@ A difference in the fit of more than about 0.2 mm is a reason to print the test 
 
 ## Packages
 
-Only `cad/` uses packages; `scripts/` has none. `uv` installs them by itself in `cad/.venv` (`brew install uv` gives uv).
+Only `cad/` uses packages; `scripts/` has none. `./dev setup` installs them in `cad/.venv` (`brew install uv` gives uv).
 Add one only if the model or the tool needs it: `uv add --project cad NAME`. Commit `cad/pyproject.toml` and `cad/uv.lock`.

@@ -8,6 +8,7 @@ dev = importlib.util.module_from_spec(importlib.util.spec_from_loader('dev', loa
 with mock.patch('sys.dont_write_bytecode', True):
     loader.exec_module(dev)
 
+SETUP = dev.setup       # the other tests replace it
 ENV = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_SYSTEM': os.devnull, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't'}
 
 
@@ -43,7 +44,7 @@ class Dev(unittest.TestCase):
             f.write(text.replace(self.first, self.top))
         self.runs, self.result, self.during, self.started, self.jobs = [], 'success', None, [], []
         self.built, self.secret = [], None
-        for p in (mock.patch.dict(os.environ, ENV), mock.patch.multiple(dev, REPO=self.main, POLL=0, APPEAR=0, gh=self.gh, build=self.built.append), mock.patch('time.sleep')):
+        for p in (mock.patch.dict(os.environ, ENV), mock.patch.multiple(dev, REPO=self.main, POLL=0, APPEAR=0, gh=self.gh, setup=self.built.append), mock.patch('time.sleep')):
             p.start()
             self.addCleanup(p.stop)
 
@@ -122,6 +123,40 @@ class Dev(unittest.TestCase):
     def key(self):
         with open(self.kept) as f:
             return f.read().strip()
+
+    def test_setup_installs_everything(self):
+        tools, log = os.path.join(self.top, 'bin'), os.path.join(self.top, 'log')
+        os.mkdir(tools)
+        for name in ('cargo', 'uv'):
+            with open(os.path.join(tools, name), 'w') as f:
+                f.write(f'#!/bin/sh\necho "$(basename "$PWD"): {name} $*" >> "{log}"\nexit ${{FAIL_{name}:-0}}\n')
+            os.chmod(os.path.join(tools, name), 0o755)
+
+        def ran(error=None, **env):
+            open(log, 'w').close()
+            with mock.patch.multiple(dev, BREW=''), mock.patch.dict(os.environ, {'PATH': tools + ':/usr/bin:/bin', **env}), contextlib.redirect_stdout(io.StringIO()):
+                if error:
+                    self.assertRaisesRegex(dev.Stop, error, SETUP, self.main)
+                else:
+                    SETUP(self.main)
+            with open(log) as f:
+                return sorted(f.read().splitlines())
+        both = ['cad: uv sync --locked --quiet', 'verifier: cargo build --release --quiet']
+        self.assertEqual(ran(), both)
+        self.assertEqual(ran('the design packages failed', FAIL_uv='1'), both)
+        self.assertEqual(ran('Rust tools failed; the design packages failed', FAIL_uv='1', FAIL_cargo='1'), both)
+        os.remove(os.path.join(tools, 'uv'))
+        self.assertEqual(ran('uv is not installed'), both[1:])
+        os.remove(os.path.join(self.main, 'cad', 'pyproject.toml'))
+        self.assertEqual(ran(), both[1:])
+
+    def test_test_sets_up_first(self):
+        folder = self.new()
+        self.built.clear()
+        with mock.patch.object(dev.subprocess, 'run', return_value=mock.Mock(returncode=0, stdout='', stderr='')) as run, mock.patch.object(dev, 'pick', return_value=(folder, 'change')):
+            run.side_effect = lambda *a, **k: self.assertEqual(self.built, [folder]) or mock.Mock(returncode=0)
+            self.run_dev('test', 'change')
+        self.assertEqual(run.call_args[0][0][1:], [os.path.join(folder, 'tests', 'run.py'), '--quick'])
 
     def run_dev(self, *args, code=0):
         out = io.StringIO()

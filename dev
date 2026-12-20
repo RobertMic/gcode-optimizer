@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Make, test, merge and remove the worktree of a change. For work on this tool, not for a print.
 
-usage: ./dev new NAME             a worktree and branch from the latest main, with the Rust tools built
+usage: ./dev new NAME             a worktree and branch from the latest main, ready to use (setup)
        ./dev list                 each worktree: commits, uncommitted files, result on GitHub
-       ./dev setup [NAME]         build the Rust tools of a worktree
-       ./dev test [NAME]          the cheap tests, here
+       ./dev setup [NAME]         install what a worktree needs: the Rust tools and the packages of cad/
+       ./dev test [NAME]          setup, then the cheap tests, here
        ./dev ci [NAME]            push the branch and wait for the full suite on GitHub
               --only quick|SAMPLE     run only this part; it never counts for a merge
               --again                 run it again, although this commit has a result
@@ -12,7 +12,7 @@ usage: ./dev new NAME             a worktree and branch from the latest main, wi
                                   checkout, then clean (not if you are in the folder to remove)
               --keep                  do not clean
        ./dev clean NAME           remove a merged worktree and its branch, here and on GitHub
-       ./dev update               bring the main checkout to the latest main and build it
+       ./dev update               bring the main checkout to the latest main, then setup
        ./dev job [NAME] -- COMMAND  run a command on GitHub's machines, with the last commit, and get its results. Not a
                                   test. Without NAME and outside a worktree it uses the main checkout. Everything is public
               --send FILE ...         models (.3mf, .stl) without their names and texts, or encrypted files (.enc)
@@ -48,6 +48,7 @@ APPEAR = 60         # seconds that a run may need to show up after a push
 SEALED = '.github/sealed-job.sh'
 AES = ['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-iter', '600000', '-pass', 'env:JOB_KEY']       # as in sealed-job.sh
 KEY = ['-s', 'gcode-optimizer', '-a', 'job-key']        # its place in the keychain
+BREW = '/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:'      # an app can start this without them in PATH
 PRIVATE = ('projects/', 'prints/', 'runs/')
 BUILT = re.compile(r'(^|/)(verifier/target|cad/\.venv|__pycache__)/|(^|/)\.DS_Store$')      # ignored files that nobody will miss
 OFFLINE = re.compile(r'unable to access|timed? ?out|could not resolve|connection|error connecting|HTTP 5\d\d', re.I)
@@ -136,15 +137,24 @@ def pick(name):
     return folder, branch
 
 
-def build(folder):
-    path = '/opt/homebrew/opt/rustup/bin:' + os.environ['PATH']
-    if not shutil.which('cargo', path=path):
-        raise Stop('cargo is not installed: the Rust tools are not built')
+def setup(folder):
+    """Install all that the code of a worktree needs. A new kind of dependency gets a line here. Without changes it takes less than a second."""
+    path = BREW + os.environ['PATH']
     low = ['taskpolicy', '-b'] if shutil.which('taskpolicy') else []        # leave the fast cores to the user
-    say('building the Rust tools ...')
-    r = subprocess.run(low + ['cargo', 'build', '--release', '--quiet'], cwd=os.path.join(folder, 'verifier'), env={**os.environ, 'PATH': path})
-    if r.returncode:
-        raise Stop('the Rust build failed')
+    wrong, running = [], []
+    for what, sign, cmd, fix in (
+            ('Rust tools', 'verifier/Cargo.toml', ['cargo', 'build', '--release', '--quiet'], 'brew install rustup'),
+            ('design packages', 'cad/pyproject.toml', ['uv', 'sync', '--locked', '--quiet'], 'brew install uv')):
+        if not os.path.exists(os.path.join(folder, sign)):      # a branch from before this part
+            continue
+        if not shutil.which(cmd[0], path=path):
+            wrong.append(f'{cmd[0]} is not installed ({fix}): no {what}')
+            continue
+        say(f'setting up the {what} ...')
+        running.append((what, subprocess.Popen(low + cmd, cwd=os.path.join(folder, os.path.dirname(sign)), env={**os.environ, 'PATH': path})))
+    wrong += [f'the {what} failed' for what, p in running if p.wait()]
+    if wrong:
+        raise Stop('; '.join(wrong))
 
 
 def new(name):
@@ -156,7 +166,7 @@ def new(name):
     if os.path.exists(folder) or ok(main, 'rev-parse', '-q', '--verify', f'refs/heads/{name}') or ok(main, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{name}'):
         raise Stop(f'"{name}" exists already: use another name')
     git(main, 'worktree', 'add', '--no-track', '-b', name, folder, 'origin/main')
-    build(folder)
+    setup(folder)
     say(f'ready: cd {folder}')
 
 
@@ -484,7 +494,7 @@ def update():
         raise Stop(f'the main checkout is on "{branch}", not on main: it is not updated')
     git(main, 'merge', '--ff-only', 'origin/main')
     say(f"main checkout: {git(main, 'log', '-1', '--format=%h %s')}")
-    build(main)         # takes no time if Rust did not change
+    setup(main)
 
 
 def clean(folder, branch):
@@ -548,9 +558,11 @@ def main():
         elif a.do == 'update':
             update()
         elif a.do == 'setup':
-            build(pick(a.name)[0])
+            setup(pick(a.name)[0])
         elif a.do == 'test':
-            return subprocess.run([sys.executable, os.path.join(pick(a.name)[0], 'tests', 'run.py'), '--quick']).returncode
+            folder = pick(a.name)[0]
+            setup(folder)         # after a rebase the tools can be old
+            return subprocess.run([sys.executable, os.path.join(folder, 'tests', 'run.py'), '--quick']).returncode
         elif a.do == 'ci':
             done(remote(REPO, 'fetch', '--prune', 'origin'))
             ci(*pick(a.name), a.only, a.again)

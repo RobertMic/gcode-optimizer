@@ -23,8 +23,9 @@ Always use `./dev` for these steps, not your own `git worktree`, `git push` or `
 and unsaved work. `./dev --help` lists all commands. Run it from the main checkout, or from your worktree without NAME. If `./dev`
 cannot do something you need, extend it and its tests.
 
-1. Start from the main checkout. This makes `.claude/worktrees/NAME` and the branch NAME from the latest `main`, and builds the
-   Rust tools. If the app already gave you a worktree, use that one: make the branch, then run `./dev setup`.
+1. Start from the main checkout. This makes `.claude/worktrees/NAME` and the branch NAME from the latest `main`, and installs
+   what it needs (`./dev setup`: the Rust tools and the packages of `cad/`). If the app already gave you a worktree, use that
+   one: make the branch, then run `./dev setup`.
 
    ```bash
    ./dev new NAME
@@ -89,7 +90,7 @@ For a long or heavy computation that is not a test, do not use the Mac: `./dev j
 
 The repository is public: read each new file and each diff before you push, and never commit anything from `projects/`.
 
-After changing Rust, build first: `./dev setup`.
+After changing Rust, build first: `./dev setup`. If the code needs a new dependency, add its installation to `setup()` in `dev`.
 After changing the time model: `python3 scripts/calibrate.py runs/n04 runs/polysonic`.
 When `tests/test_scores.py` fails, a score became worse. Find the cause first. Write the record again only if the change is correct (docs/CI.md).
 

@@ -90,7 +90,7 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 - `BAMBU_STUDIO` and `BAMBU_RESOURCES` tell `scripts/bambu.py` where the app is. `xvfb-run` supplies a screen.
 - The workflow stops if the app is absent. Without that check the tests skip, and the run passes without testing.
 - `uv` and the packages in `cad/uv.lock`, for `tests/cad_test.py`. The workflow stops if they are absent. On the Mac
-  `tests/run.py` skips these tests in a worktree without `cad/.venv`; `uv sync --project cad` makes it.
+  `tests/run.py` skips these tests in a worktree without `cad/.venv`; `./dev setup` makes it.
 
 ## What we measured (2026-12-18)
 

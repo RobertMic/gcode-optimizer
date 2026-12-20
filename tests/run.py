@@ -100,7 +100,7 @@ def main():
             if os.path.exists(python):
                 jobs.append(('design (build123d)', *py('cad_test', python=python)))
             else:
-                print('skipped: design (build123d), first run: uv sync --project cad')
+                print('skipped: design (build123d), first run: ./dev setup')
         if arg == '':
             jobs.append(('unusual input', *py('test_samples.Odd')))
             jobs.append(('algorithms on a project', *py('test_compare.Sliced')))

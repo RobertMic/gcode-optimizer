@@ -1,6 +1,6 @@
 ---
 name: optimize-3d-print
-description: Turn a 3D model (3MF or STL) into a checked, fast, ready-to-print Bambu Studio file for the user's Bambu Lab X1 Carbon, using what is loaded in the printer, and suggest swapping the hot end, filament or plate when something else they own would print it better. Use when asked to print, slice, speed up, strengthen or prepare a model, or after generating one to be printed. Not for other printers, and not for designing a model.
+description: Turn a 3D model (3MF or STL) into a checked, fast, ready-to-print Bambu Studio file for the user's Bambu Lab X1 Carbon, using what is loaded in the printer, and suggest swapping the hot end, filament or plate when something else they own would print it better. Use when asked to print, slice, speed up, strengthen or prepare a model, or after generating one to be printed, also when a part must fit the same as an earlier print while the rest prints fast. Not for other printers, and not for designing a model.
 ---
 
 # Optimize a 3D print
@@ -85,15 +85,22 @@ rest of the inventory. `--open` shows the result in Bambu Studio, unless there i
 Other options: `--filament "NAME"` (ignore what is loaded), `--filaments project` (keep the project's own),
 `--keep wall_loops,layer_height` (leave these project settings alone), `--plate N`, `--out DIR`.
 
-**If a part of the model must fit something, and a test piece was printed and fits:** do not trust equal sliders, they can
-choose other layers and speeds. Lock the region:
+**If a part of the model must fit something, and an earlier print of it fits** (a test piece or the full part): do not trust
+equal sliders, they can choose other layers and speeds. Offer the lock yourself, also if the user does not know it. The region
+then prints as before, and the rest can be fast:
 
-1. `python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z LOW:HIGH`, with the heights of the fit surface in the test piece.
+1. `python3 scripts/lock.py save prints/TEST/TEST.gcode.3mf projects/TEST.lock.json --z LOW:HIGH`, with the heights of the fit surface in that print.
 2. Add `--lock projects/TEST.lock.json --lock-z LOW:HIGH`, with the heights of the same surface in this model. Suggest the region
    yourself from the model (pins, holes, threads, snap fits), add about 1 mm above and below, and tell the user which heights you chose.
-3. Tell the user each entry of `lock.differences` and `lock.whole_print` in the report.
+3. The sliders now decide only the rest of the part. If the part carries a load, keep strength up: `--speed 100 --strength 0`
+   makes everything outside the region weak.
+4. Read the report. Tell the user each entry of `lock.differences` and `lock.whole_print`, and each warning about the plate or the
+   brim. If the earlier print had a brim and this one has none, slice again with `--body functional` (ABS, ASA) or `--body solid`:
+   a corner that lifts changes the fit.
+5. Compare the sizes of the fit surface: `python3 scripts/measure.py EARLIER.gcode.3mf NEW.gcode.3mf --box=X0,Y0,Z0,X1,Y1,Z1`.
 
-Use the same spool, plate and drying as for the test piece. Details: docs/CLI.md, “The same fit again”.
+Use the same hot end, spool, plate and drying as before. Another hot end or filament stops the run: then print without the lock, and
+say that the fit needs a new test. Details: docs/CLI.md, “The same fit again”.
 
 ## 4. If there is a `question`, ask it
 

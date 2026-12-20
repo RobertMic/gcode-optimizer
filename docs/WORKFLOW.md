@@ -35,6 +35,20 @@ Ask the assistant for the part, with photos. It follows `.agents/skills/design-3
 
 The checks show shape, fit and free space. They do not show strength.
 
+## Keeping a fit that works
+
+Pins, holes and snap fits can change when other settings print them. If an earlier print fits, a test piece or the full part, tell the
+assistant: "the pins fit, keep them the same and print the rest fast". It saves the settings of that print in a small file, the
+lock, and uses them only at the heights that you need. The sliders decide the rest.
+
+- Keep the finished `.gcode.3mf` of the print that fits. The lock comes from it.
+- Use the same hot end, filament, plate and drying. The tool refuses another hot end or filament.
+- The lock applies to a range of heights over the full plate, not to one side of the part.
+- The report shows what is different in that range, and warns if only the earlier print had a brim.
+
+Example from the G-code of an ABS part: 1h49m and not 2h46m, with the same pin sizes. No part is printed with a lock yet, so check the
+fit of the first one. Commands: [CLI.md](CLI.md#the-same-fit-again---lock).
+
 ## What matters to you
 
 Three sliders, 0 to 100: `--speed`, `--quality`, `--strength`. Defaults are in `config.toml`.

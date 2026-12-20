@@ -6,7 +6,7 @@ The first experiments are in README.md; the planned simulator is in docs/SIMULAT
 ## To do next (2026-12-19)
 
 - Different settings for parts of a model: [REGIONS_SPEC.md](REGIONS_SPEC.md) has the agreed plan. Section 10 shows the stages and what is built.
-  Stage 1 (the lock) needs one real test: print a test piece and a part with `--lock`, and compare the fit.
+  Stage 1 (the lock) is in `main` and looked at in the G-code. It needs one real test: print a part with `--lock`, and compare the fit.
 - Simulator: version 1 is complete (steps 1 to 5 of the spec). Not done yet:
   - Slice a full grid with `sweep.py` and look at a print with the new scores. Both slice on the Mac, so ask the user first.
   - Print one part with a risk R1 or R5 to see if the limits agree with reality.

@@ -100,13 +100,15 @@ Before you slice the full part, agree with the user on the order of strength, qu
 A functional part usually needs strength first. Do not choose a faster setting only because the test fit used it.
 Then follow `.agents/skills/optimize-3d-print/SKILL.md` with `projects/NAME.3mf`.
 
-If the hot end or the layer height is not that of the good test fit, compare the two in the G-code before the user prints:
+If a test piece fits, give the region of the fit the same settings with a lock: `--lock`, section 3 of the optimize-3d-print skill.
+The rest of the part can then have other settings. Write the heights of the fit surface above the plate, in the print position, in
+your hand-over, for the test piece and for the part. Keep the finished file of the test piece: the lock comes from it.
+
+With or without a lock, compare the two in the G-code before the user prints:
 
 ```bash
 python3 scripts/measure.py prints/TEST/TEST.gcode.3mf prints/NAME/NAME.gcode.3mf --box=X0,Y0,Z0,X1,Y1,Z1
 ```
-
-To give the region of the fit the same settings as the test, use a lock (`--lock` in the optimize-3d-print skill).
 
 A difference in the fit of more than about 0.2 mm is a reason to print the test again. After the print, ask how it fits and write it down.
 

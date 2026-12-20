@@ -33,6 +33,7 @@ Not inside Bambu Studio, which has no plugins for this. The tools here run besid
 3. `gbench` simulates every result: it times it, looks for collisions and values out of Bambu's limits, and measures
    how much detail survives.
    `tradeoff.py` scores speed, quality and strength, and picks what to try next.
+   With `--lock`, `lock.py` gives one range of heights the settings of an earlier print that fits. The search decides the rest.
 4. `swaps.py` looks at everything else in the inventory. If another hot end, filament or plate would be clearly
    better, the report asks whether to swap. The file for what is loaded is made either way.
 5. `gopt` reorders the winner's colours, which Bambu's slicer cannot do, and `gbench` checks it again.

@@ -18,7 +18,14 @@ import faults
 from make_print import failed, gbench, slice_project, violations
 from sweep import make_3mf
 
-SAMPLES = sorted(p for e in ('3mf', 'stl') for p in glob.glob(os.path.join(helpers.ROOT, 'tests', 'samples', '*.' + e)) if os.environ.get('SAMPLE', '') in os.path.basename(p))
+
+def samples(name):
+    """The sample with this file name, so that the job of cup.stl does not slice teacup.stl too. Else each one whose name contains it."""
+    found = sorted(p for e in ('3mf', 'stl') for p in glob.glob(os.path.join(helpers.ROOT, 'tests', 'samples', '*.' + e)))
+    return [p for p in found if os.path.basename(p) == name] or [p for p in found if name in os.path.basename(p)]
+
+
+SAMPLES = samples(os.environ.get('SAMPLE', ''))
 RACK = loaded(slot('A1', colour='#C12E1F'), slot('A2', colour='#000000'), slot('A3', 'ABS', '#789D4A', 'Bambu ABS', 'GFB00'), slot('A4', colour='#FFFFFF', name='PolyLite PLA', fid='GFL00'))
 LEVELS = {'quality': ['--want', 'quality'], 'speed': ['--speed', '100', '--quality', '0', '--strength', '0'], 'strength': ['--want', 'strength']}
 SCORES = ('estimated_seconds', 'quality_score', 'strength_score')

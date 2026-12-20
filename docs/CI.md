@@ -9,6 +9,9 @@ Add to it when you learn something. The steps for a change are in `.agents/skill
 - `detect` lists the samples and starts the jobs: `quick` (nothing is sliced), one `sample` job for each sample and
   each level (quality, speed, strength), and `extra` (unusual input, algorithms on a project,
   swapping parts, small letters). `compare` then checks the three levels of each sample against each other. `gate` needs all of them.
+- **To add a sample, put its `.3mf` or `.stl` into `tests/samples/` and push.** `detect` finds it, and it gets its three jobs, its
+  pictures and its comparison. No list needs a change. `tests/test_docs.py` refuses a name that CI cannot use.
+  The jobs are the queue: GitHub runs 20 at the same time and the others wait, so more than five samples make the run longer.
 - A branch that changes only documentation runs `quick` and `gate`. `docs/CLI.md` counts as code, because a slicing test reads it.
 - Each sample job leaves its `look.py` pictures in the run for 7 days: `gh run download RUN_ID -n look-sign.3mf-speed`.
 - It starts by itself when a branch is pushed. A newer push stops the older run of the same branch.
@@ -139,19 +142,6 @@ half a second, so it is one of the cheap tests and runs on the Mac and in CI.
 Done on 2026-12-19: one job for each sample and level, caches for Bambu Studio and Rust, short runs for documentation,
 `look.py` pictures as a download, a time limit for each slice.
 
-- **Measured and rejected: to share the slices that the three levels of a sample have in common** (the stock slices, the filament
-  share, and the reference of quality and speed; strength has its own reference). Each level ran three times on GitHub, alone and
-  with these slices already there. Median time in seconds, without the installation:
-
-  | Sample | quality | speed | strength |
-  |---|---|---|---|
-  | boarding_pass | 94 -> 117 | 83 -> 79 | 88 -> 81 |
-  | cup | 96 -> 86 | 91 -> 77 | 94 -> 82 |
-  | sign | 53 -> 50 | 32 -> 29 | 69 -> 67 |
-
-  The best gain is 14 s. The search has a time limit, so it can use the saved time to try more settings: the longest job became
-  23 s slower. The levels run on different machines, so an extra job must make the slices first. Only to install the slicer takes
-  it 15 to 37 s, and all levels wait for it. The full run would become slower.
 - A sample job needs 48 to 143 s. The unusual input and swapping jobs need 70 to 93 s, so more jobs for the
   samples alone cannot save much more.
 

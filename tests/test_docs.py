@@ -3,6 +3,7 @@ import glob, os, re, unittest
 import helpers
 import printer
 import run
+import test_samples
 
 
 def read(*p):
@@ -56,6 +57,14 @@ class Docs(unittest.TestCase):
             with open(path, encoding='utf-8') as f:
                 if re.search(r'^class \w+\(.*TestCase\)', f.read(), re.M) and name not in run.files(True):
                     self.assertIn(f"py('{name}", read('tests', 'run.py'), f'{name} does not run: name it test_*.py')
+
+    def test_a_new_sample_needs_only_its_file(self):
+        """CI finds tests/samples/*.3mf and *.stl. It would not see another type, and two with one name would write the same result."""
+        names = [n for n in os.listdir(os.path.join(helpers.ROOT, 'tests', 'samples')) if not n.startswith('.')]
+        for n in names:
+            self.assertRegex(n, r'^[\w-]+\.(3mf|stl)$')
+            self.assertEqual(sum(os.path.splitext(m)[0] == os.path.splitext(n)[0] for m in names), 1, f'two samples have the name of {n}')
+            self.assertEqual([os.path.basename(p) for p in test_samples.samples(n)], [n])
 
     def test_jobs_by_hand_use_the_same_slicer(self):
         slicer = [re.findall(r'^  (BAMBU_\w+): (\S+)', read('.github', 'workflows', f), re.M) for f in ('tests.yml', 'job.yml')]

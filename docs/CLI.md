@@ -54,6 +54,7 @@ python3 scripts/autoprint.py projects/PART.3mf --speed 100 --quality 0 --strengt
 - The run stops if the lock does not go with the print: another hot end, another filament or other filament values, a raft, layer heights
   that the project sets for some parts, or no walls in the region. The lock wins over `--keep`.
 - Read `lock.differences` in the report. A part with longer layers cools for a different time, and no setting can make that equal.
+- A lock does not add a brim, because a test piece and a part can need different ones. The report warns if only the earlier print had one.
 - A lock can be saved again from a print that was made with a lock. It is the same lock.
 
 [REGIONS_SPEC.md](REGIONS_SPEC.md) says why it works this way.

@@ -42,3 +42,16 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - Accelerations are in the G-code as `M204 S`, only when the value changes. First layer, outer wall (also overhang wall), inner wall, top
   surface and sparse infill have their own; all other lines use `default_acceleration`. A value of 0 means the default. Short travel has its own value.
   `lock.py` writes these lines again in the region. Tried on a cached slice: no other line changed, checks C1 to C10 passed.
+- First look at a sliced part with a lock (2026-12-20, a private ABS part 36 mm tall with two lying pins on supports, 0.4 mm hot end; not printed):
+  the lock came from a print of 2h46m (0.12 mm layers, 6 walls, 100% infill) and applied from 20.5 to 32 mm.
+
+  | | Time | Pin 1, width x height | Pin 2, width x height |
+  |---|---|---|---|
+  | earlier print, which fits | 2h46m | 9.70 x 8.88 | 7.60 x 9.48 |
+  | fast, with the lock, `--body functional` | 1h49m | 9.70 x 8.88 | 7.61 x 9.48 |
+  | fast, without a lock, `--body functional` | 1h16m | 9.70 x 8.68 | 7.54 x 9.52 |
+
+  Sizes are from `measure.py` on the G-code. The distance between the pins was 33.80 mm in all three. Speed, acceleration, fan and layer time
+  of the walls in the region were equal to the earlier print. Part of the time saved comes from less infill and fewer walls below the region.
+- The same look found a gap: the earlier print had a brim and the new one had none, and nothing said so. `lock.py` now stores `brim`, and the
+  report warns. It does not force a brim, because a test piece and a part can need different ones.

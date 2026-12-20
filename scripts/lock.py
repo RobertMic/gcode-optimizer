@@ -129,6 +129,11 @@ def embedded(lines):
             return None
 
 
+def brim(lines):
+    """True if the print has a brim. It does not change the size of a wall, but it keeps a part flat."""
+    return any(l.startswith('; FEATURE: Brim') for l in lines)
+
+
 def save(lines, z=None):
     """The lock of a finished print. `z`: where its fit surface is."""
     old = embedded(lines)
@@ -141,7 +146,7 @@ def save(lines, z=None):
         lock = {'fit_lock': VERSION, 'slicer': version(lines), 'hotend': num(c['nozzle_diameter']), 'plate': c.get('curr_bed_type'),
                 'filaments': spools(lines, c), 'region': {k: c[k] for k in BAND if k in c},
                 'acceleration': {k: c[k] for k in ACCEL if k in c}, 'first_layer': {k: c[k] for k in FIRST if k in c},
-                'whole_print': {k: c[k] for k in WHOLE if k in c}}
+                'whole_print': {k: c[k] for k in WHOLE if k in c}, 'brim': brim(lines)}
         if z:
             h, real = num(c['layer_height']), seen(lines, z).get('Outer wall')
             if real and abs(real['layer_height'] - h) > 0.005:

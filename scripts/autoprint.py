@@ -1072,6 +1072,8 @@ def lock_report(fit, r, project, cfg, warn):
         is_ = cfg.get(what) if what else lock.version(lines)
         if want.get(k) != is_:
             warn.append(f"{fit.name} was made with {want.get(k)}, this print with {is_}: the fit can be different")
+    if want.get('brim') and not lock.brim(lines):
+        warn.append(f"the print of {fit.name} had a brim, this one has none. If a corner lifts, the fit changes. For a brim use --body functional (ABS, ASA) or --body solid")
     whole = {**want['whole_print'], **(want['first_layer'] if z[0] == 0 else {})}
     heights = [{'from': b[0], 'to': b[1], 'layer_height': b[2], 'locked': b[3]}
                for b in fit.bands(lock.num(lock.header(lines)['layer_height']), lock.num(lock.header(lines)['initial_layer_print_height']), lock.num(cfg['min_layer_height']))]

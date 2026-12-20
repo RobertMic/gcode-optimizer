@@ -119,6 +119,11 @@ class Lock(unittest.TestCase):
         a, b = lock.seen(self.print, (0, 99)), lock.seen(lines(self.edit()[0]), (0, 99))
         self.assertEqual(a, b); self.assertEqual(lock.differences(a, b), [])
 
+    def test_knows_if_the_print_had_a_brim(self):
+        self.assertIs(lock.save(self.print)['brim'], False)
+        at = self.print.index('; CHANGE_LAYER') + 1
+        self.assertIs(lock.save(self.print[:at] + ['; FEATURE: Brim'] + self.print[at:])['brim'], True)
+
     def test_lock_of_a_locked_print_is_the_same_lock(self):
         out = lines(self.edit((2, 4))[0])
         again = lock.embedded(out)

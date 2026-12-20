@@ -12,6 +12,7 @@ usage: ./dev new NAME             a worktree and branch from the latest main, re
                                   checkout, then clean (not if you are in the folder to remove)
               --keep                  do not clean
        ./dev clean NAME           remove a merged worktree and its branch, here and on GitHub
+              --force                 also if files that Git ignores are only there, such as runs/: they are deleted
        ./dev update               bring the main checkout to the latest main, then setup
        ./dev job [NAME] -- COMMAND  run a command on GitHub's machines, with the last commit, and get its results. Not a
                                   test. Without NAME and outside a worktree it uses the main checkout. Everything is public
@@ -542,7 +543,7 @@ def update():
     setup(main)
 
 
-def clean(folder, branch):
+def clean(folder, branch, force=False):
     main = main_checkout()
     if inside(folder):
         raise Stop(f'you are in the folder to remove. Run: cd {main} && ./dev clean {branch}')
@@ -550,10 +551,16 @@ def clean(folder, branch):
     if not ok(main, 'merge-base', '--is-ancestor', f'refs/heads/{branch}', 'origin/main'):
         raise Stop(f'"{branch}" has commits that are not in main: nothing is removed')
     lines = git(folder, 'status', '--porcelain', '--ignored').splitlines()
-    lost = [l[3:] for l in lines if not (l.startswith('!!') and BUILT.search(l[3:]))]
-    if lost:
-        raise Stop(f'{folder} has files that are only there: {", ".join(lost[:10])}. Nothing is removed')
+    changed = [l[3:] for l in lines if not l.startswith('!!')]
+    if changed:         # --force does not delete work that can still go into a commit
+        raise Stop(f'{folder} has changes that are in no commit: {", ".join(changed[:10])}. Nothing is removed')
+    lost = [l[3:] for l in lines if not BUILT.search(l[3:])]
+    if lost and not force:
+        raise Stop(f'{folder} has files that Git ignores: {", ".join(lost)}. Nothing is removed. '
+                   f'Copy what you need, then delete the rest: ./dev clean {branch} --force')
     there = call(['git', 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{branch}'], main).stdout.strip()
+    if lost:
+        say(f'deleted with the worktree: {", ".join(lost)}')
     git(main, 'worktree', 'remove', folder)
     git(main, 'branch', '-D', branch)       # -d would compare with the main checkout, which can be older
     if there and ok(main, 'merge-base', '--is-ancestor', there, 'origin/main'):
@@ -575,6 +582,8 @@ def main():
             s.add_argument('--again', action='store_true')
         if name == 'merge':
             s.add_argument('--keep', action='store_true')
+        if name == 'clean':
+            s.add_argument('--force', action='store_true')
         if name == 'job':
             s.add_argument('--send', nargs='+', default=[], metavar='FILE')
             s.add_argument('--private', action='store_true')
@@ -621,7 +630,7 @@ def main():
         elif a.do == 'merge':
             merge(*pick(a.name), a.keep)
         elif a.do == 'clean':
-            clean(*pick(a.name))
+            clean(*pick(a.name), a.force)
         elif a.do == 'job' and a.get:
             results(a.get)
         elif a.do in ('job', 'examine'):

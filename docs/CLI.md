@@ -357,7 +357,7 @@ Exit 0: all checks passed. 1: a check failed, no 3MF. 2: wrong options or a brok
 | `./dev test [NAME]` | `setup`, then the cheap tests of a worktree |
 | `./dev ci [NAME] [--only quick\|SAMPLE] [--again]` | Pushes the branch and waits for the full suite, or for one part of it. `--again` repeats a run that has a result |
 | `./dev merge [NAME] [--keep]` | Rebases if necessary, waits for the tests, merges into `main`, updates the main checkout and cleans. `--keep` does not clean |
-| `./dev clean NAME`, `./dev update` | Removes a merged worktree and its branch; brings the main checkout to the latest `main`. All `./dev` commands: exit 0 done, 1 stopped (the last line says why), 2 wrong use |
+| `./dev clean NAME [--force]`, `./dev update` | Removes a merged worktree and its branch. It stops if files that Git ignores, such as `runs/`, are in the worktree: `--force` deletes them too. It never deletes a commit that is not in `main`, or a change that is in no commit. `update` brings the main checkout to the latest `main`. All `./dev` commands: exit 0 done, 1 stopped (the last line says why), 2 wrong use |
 | `./dev job [NAME] [--send FILE ...] [--private] [--machines N] [--minutes N] [--no-wait] -- COMMAND` | Runs a command on GitHub's machines and gets its results into `runs/jobs/`. Not a test. Everything is public, except with `--private`: `.agents/skills/run-remote-job/SKILL.md` |
 | `./dev job --get RUN` | Waits for a job that is started, gets its results and removes its branch |
 | `./dev examine [NAME] FILE [--accurate] [--private] [--here] [--ref OLD] [--plate N] [--minutes N] [--no-wait] [-- OPTIONS]` | Says what is fast, good, strong and risky in one version of a model: one slice, on GitHub. See below |

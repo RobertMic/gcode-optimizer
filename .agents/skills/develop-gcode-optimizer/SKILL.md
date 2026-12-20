@@ -49,7 +49,8 @@ cannot do something you need, extend it and its tests.
    ```
 
    If it stops, the last line says why. Solve a conflict in the worktree, then run it again. Do not look for a way around a rule.
-5. `./dev clean NAME` removes a merged worktree that is still there. It refuses if work would be lost. Do not remove the worktree
+5. `./dev clean NAME` removes a merged worktree that is still there. It refuses if work would be lost. If only files that Git
+   ignores are in the way, look at them, copy what is needed to the main checkout, then add `--force`. Do not remove the worktree
    of another session.
 
 ## Rules

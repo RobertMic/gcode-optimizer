@@ -283,6 +283,23 @@ class Dev(unittest.TestCase):
         self.run_dev('clean', 'change')
         self.assertFalse(os.path.exists(folder))
 
+    def test_clean_force(self):
+        """--force deletes files that Git ignores, but no commit and no change that is in no commit."""
+        folder = self.new()
+        self.assertIn('not in main', self.run_dev('clean', 'change', '--force', code=1))
+        self.run_dev('merge', 'change', '--keep')
+        os.makedirs(os.path.join(folder, 'projects'))
+        new = os.path.join(folder, 'new.txt')
+        for path in (os.path.join(folder, 'projects', 'x'), new):
+            with open(path, 'w'):
+                pass
+        self.assertIn('new.txt', self.run_dev('clean', 'change', '--force', code=1))
+        os.remove(new)
+        self.assertIn('--force', self.run_dev('clean', 'change', code=1))
+        self.assertTrue(os.path.exists(os.path.join(folder, 'projects', 'x')))
+        self.assertIn('projects/', self.run_dev('clean', 'change', '--force'))
+        self.assertFalse(os.path.exists(folder))
+
     def test_the_main_checkout_is_not_a_change(self):
         with contextlib.chdir(self.main):
             self.run_dev('merge', code=1)

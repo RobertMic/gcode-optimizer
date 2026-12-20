@@ -72,6 +72,15 @@ Bambu ABS, 0.6 hot end, 0.42 mm layers, Engineering Plate. The user tried the pi
 - `--keep layer_height` on our own `_project.3mf` (0.6 hot end) failed: "too large line width 0.570000". Probable cause: the tool
   also slices for the 0.2 hot end, and the 0.57 mm lines stay in that project.
 
+## Flat hand tool with a long slot (2026-12-19)
+
+- Solid PLA, 4 mm thick, flat on the plate, no support. With strength 100, quality 80, speed 5, the 0.4 (0.12 mm) and 0.6 (0.18 mm) hot ends
+  have the same strength score (91). The 0.4 gives quality 84 in place of 74, and takes 30 minutes in place of 24.
+- A 2.4 mm slot is 2.40 mm wide in the G-code of both hot ends. The printed width is not measured yet: write it here.
+- Copies: a second script loads the first one with `design.load` and puts the bodies side by side, with one colour for each. The tool then reorders
+  the plate: three colours on three parts needed 4 filament changes. Give each part its colour in both scripts, or the copies get random colours.
+- Ask which dimension is wrong before you change one. "It does not fit" was the length of the slot, not its width.
+
 ## Other ways (read on the web, 2026-12-19; not tried)
 
 - SOLIDWORKS: control by an LLM needs Windows and a license. Onshape has an official MCP server for FeatureScript in

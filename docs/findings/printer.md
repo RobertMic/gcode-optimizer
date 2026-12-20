@@ -22,3 +22,7 @@ Back to [FINDINGS.md](../FINDINGS.md).
   `big_fan1` is the aux fan and `big_fan2` the chamber fan (our assumption).
   During an ABS print `big_fan1` was at 6 for the first minutes and `big_fan2` stayed 0, which agrees with it. Idle: chamber 27 °C, plate 23 °C, nozzle 27 °C, fans 0.
   There is no reading from a print yet.
+- 2026-12-20. The printer's menu has no PolySonic. The slot then stays on its old setting (here PolyLite, clear), and `printer.loaded` believes that
+  before `[loaded]` in config.toml. `--use A4=polysonic-white` puts the right spool in place (tested with `swapped_in`; not yet in a full
+  slice). It is necessary for each print. Idea, not built: let config.toml win for a slot without an RFID tag (`remain` is -1).
+- 2026-12-20. A Silk Gold spool with an RFID tag reports #FFC600. The inventory has #E5B03D, so the tool did not recognise it: `--use A1=silk-gold`.

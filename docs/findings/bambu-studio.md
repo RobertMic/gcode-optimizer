@@ -17,6 +17,10 @@ Back to [FINDINGS.md](../FINDINGS.md).
   Bambu Studio extracted byte-identical G-code (`cmp`). Live printer status was unavailable.
 
 - No plugins. The only hook is a post-processing script; it runs in the app, not in the command line, and the displayed time is not updated.
+- 2026-12-20, seen on the Mac: `open -a BambuStudio FILE` starts a second process when Bambu Studio already runs. The first window kept its old
+  file, so it looked as if the open had failed, and a second try made a duplicate. Computer use listed only the windows of the first process.
+  Proof without a picture: `lsof -p PID` shows the unpacked G-code in `bamboo_model/.../TIME#PID#.../Metadata/plate_1.gcode`, and
+  `cmp` showed that it is the same as ours. The steps are in the optimize-3d-print skill.
 - A `.gcode.3mf` prints our G-code only if it holds no geometry (`--min-save`). With geometry it opens as a project and is sliced again.
 - The command line cannot query a printer and fills in a flat purge of 280 mm³. The app's rule gives white to black 134, black to white 574 (`purge.py`).
 - It refuses a process preset not made for the printer: set `print_compatible_printers`. The purge table must be N x N for N filaments.

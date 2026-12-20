@@ -112,6 +112,25 @@ then prints as before, and the rest can be fast:
 Use the same hot end, spool, plate and drying as before. Another hot end or filament stops the run: then print without the lock, and
 say that the fit needs a new test. Details: docs/CLI.md, “The same fit again”.
 
+### More than one Bambu Studio can be open
+
+`--open` and `open -a BambuStudio FILE` start a new Bambu Studio process for each file when one already runs. The old window
+keeps its old file. So do not assume that the first window, or the first process, is the correct one:
+
+- Open the file one time. If a window shows another file, do not open it again: that makes a duplicate.
+- Find the process that has your file, then compare its G-code with yours. No output from `cmp` means that they are the same:
+
+  ```bash
+  ps ax -o pid,etime,command | grep "[M]acOS/BambuStudio"
+  lsof -p PID | grep plate_1.gcode
+  unzip -p PRINT_FILE Metadata/plate_1.gcode | cmp - "PATH_FROM_LSOF"
+  ```
+
+  In `PATH_FROM_LSOF`, the folder name must contain `#PID#`. A process can also hold the file of another one.
+- Computer use can show only the windows of the first process. If your file is not in its list, say that you did not see the window.
+- Tell the user which title to look for, and which old windows hold another file. They could print the wrong one.
+- Close only a duplicate that you started, by its PID. The other windows are the user's.
+
 ## 4. If there is a `question`, ask it
 
 The last line of output is JSON. When `question` is not null, other parts from the user's inventory would print
@@ -181,6 +200,7 @@ in Preview. Nearby paths alone cannot establish complete coverage.
 | `too coarse for this model` | The fitted hot end cannot draw the details. The file is sound but will look poor. Say so clearly. |
 | `sparse_infill_pattern` at 100% | Check the input and locked settings. Use `alignedrectilinear` for solid infill. |
 | `has no settings for` | Bambu does not support this filament on this hot end; careful settings were made up. It may clog. Say so. |
+| `config.toml says ...`, but the printer has no name for that spool (PolySonic, for example) | The user is right, not the printer. Add the slot to `--use` for each print, such as `--use A4=polysonic-white`. Tell the user to select that slot by hand in Bambu Studio. |
 | `do not know which filaments are loaded` | Printer off or not set up. Offer `--filaments project` or `--filament "NAME"`. |
 | `holds sliced G-code but no model` | They gave a finished print file. Ask for the project or the model. |
 | `most of the model's detail is lost` | Details are thinner than the hot end can show. A smaller hot end, or make them bigger. |

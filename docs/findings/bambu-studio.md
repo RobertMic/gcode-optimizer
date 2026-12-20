@@ -63,6 +63,15 @@ Back to [FINDINGS.md](../FINDINGS.md).
 - Several regions (2026-12-20): `layer_config_ranges.xml` takes any number of ranges for each object. `--region` writes all of them, and one
   `; fit_lock = ` line for each region into the G-code. A region from sliders gets all settings that a range accepts, not only the ones that the
   search changed. If not, values of the rest, such as the infill pattern, would apply in it.
+- Look at a print with three regions (2026-12-20): the same part, 0.4 mm hot end, ABS, 36 mm tall. The rest had speed 100, strength 40 and
+  `--body functional`. Regions: `0:6=speed=0,strength=100`, `20.5:32=` the lock, `34:=quality`. The result takes 2h18m.
+  The two regions with sliders cost 29 minutes more than the lock alone (1h49m).
+  Layer height, walls, infill and acceleration changed at each border, and nowhere else. The lock region was equal to the earlier print
+  (`lock.py compare`), and the pins were equal to 0.01 mm (`measure.py`). The search with 5 tries took 37 seconds on the Mac.
+  `look.py` said that 2.44% of the detail was missing. The pictures show that only lines of the brim and the support differ.
+  So this number is not useful for a part with one colour and supports.
+  Above the first region, Bambu Studio adds solid lines ("Floating vertical shell") from 6.28 mm. The print with only the lock has them from 8.6 mm.
+  The cause is not examined.
 - Not examined: what a region with 100% infill does directly above sparse infill (its first layer has gaps below it), and how visible the
   line is where the layer height changes.
 - The same look found a gap: the earlier print had a brim and the new one had none, and nothing said so. `lock.py` now stores `brim`, and the

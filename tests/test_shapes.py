@@ -138,7 +138,10 @@ class Placed(unittest.TestCase):
         k = lock.save(gcode([0.2] * 30))
         p = project(os.path.join(self.dir, 'm.3mf'), subtype='modifier_part')
         self.assertIn('its own modifiers', ' '.join(lock.Plan([lock.Fit(k, (2, 4))]).overrides(p)))
-        self.assertEqual(lock.Plan([lock.Fit(k, None, 'a', shapes.read('box:100,100,2,110,110,4'))]).overrides(p), [])
+        box = shapes.read('box:100,100,2,110,110,4')
+        self.assertIn('its own modifiers', ' '.join(lock.Plan([lock.Fit(k, None, 'a', box)]).overrides(p)), 'a lock sets the height of full layers')
+        sliders = lock.Plan([lock.Fit(None, None, 'a', box, lambda h: lock.goal({}, k['region'], 0.4))]).at(0.2)
+        self.assertEqual((sliders.heights, sliders.overrides(p)), ([], []), 'sliders in a shape do not')
 
 
 def two(heights, left='0.42', **kw):

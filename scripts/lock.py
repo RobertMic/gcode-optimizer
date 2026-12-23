@@ -390,8 +390,8 @@ class Plan:
             root = ET.fromstring(f.read('Metadata/model_settings.config'))
         for o in root.iter('object'):
             out |= {m.get('key') for m in o.findall('metadata')} & whole
-            if len(self.fits) > sum(bool(f.shape) for f in self.fits) and any(p.get('subtype') == 'modifier_part' for p in o.iter('part')):
-                own.append('the model has its own modifiers. With regions from one height to another, Bambu Studio can ignore those that are '
+            if self.heights and any(p.get('subtype') == 'modifier_part' for p in o.iter('part')):
+                own.append('the model has its own modifiers. With a lock or a range of heights, Bambu Studio can ignore those that are '
                            'small and not in the middle: look at them in the preview')
             for p in o.iter('part'):
                 out |= {m.get('key') for m in p.findall('metadata')} & (whole | band)

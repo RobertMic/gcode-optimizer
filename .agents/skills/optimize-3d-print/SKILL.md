@@ -106,6 +106,8 @@ any closed mesh (`FILE.stl`, `FILE.3mf`) or `LOW:HIGH` (all of the model between
   If the report warns that a region ends inside the model, make it larger and slice again.
 - **A layer has one height over the full plate.** A lock gives its layer height to the full layer, also outside its shape. A shape with sliders takes
   the layer height around it; for thinner layers add a range at the same heights. Tell the user this, because it decides how much time a shape saves.
+- If the project has the user's own modifiers, a lock or a `LOW:HIGH` can make Bambu Studio ignore the small ones. The report warns: tell the user, and look at them in Preview.
+- Look at the region in the G-code before you say that it is good: `measure.py` for sizes, `look.py` or Preview for thin strips beside the shape.
 - Strength: a part breaks at its weakest place. A strong region helps only if the load is there. If the load goes through the full part, use the sliders of the print.
 - Do not make a region for a small gain. Each change of settings can leave a visible line on the wall, and each region makes the search longer.
 - Read `regions` in the report, and tell the user the settings, the real place and the `border` of each region. No part is printed this way yet.

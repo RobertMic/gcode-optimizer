@@ -71,6 +71,8 @@ A region can go through air and past the model.
 - Where a lock or a range starts at LOW exactly, the layers directly below it become thinner if necessary.
   If no layers fit in the space below, the region starts lower, and the report warns. A range ends with a full layer, at or above HIGH.
 - A shape must be on an object that is one time on the plate, because Bambu Studio gives all copies the same settings.
+- If the project has your own modifiers from Bambu Studio, a lock or a `LOW:HIGH` can make Bambu Studio ignore the small ones, because of an error
+  in it. The report warns. Shapes with sliders alone do not cause this, and the shapes of `--region` themselves are not ignored.
 - Bambu Studio has only one value per print for some settings (wall generator, wall order, hole and contour compensation, seam and others).
   Only a lock changes these, and then for the full print. `regions.whole_print` in the report lists the changed ones.
 - For a region with sliders, the tool first searches as if the full model had these sliders, and takes the best result. Thus the run takes longer.
@@ -78,6 +80,7 @@ A region can go through air and past the model.
 - The run stops if a region does not go with the print: a raft, layer heights that the project sets for some parts, no walls in the region,
   or two locks that need different values for the full print. The regions win over `--keep`, but a search for a region uses the kept values.
 - Print the G-code file. The project file does not have the accelerations of the regions.
+- Not proved: no part with regions is printed yet. Shapes on several objects or plates, and supports or top surfaces in a shape, are not examined.
 
 ### The same fit again: a lock
 

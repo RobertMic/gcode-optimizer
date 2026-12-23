@@ -40,6 +40,8 @@ Back to [FINDINGS.md](../FINDINGS.md).
 
 ## Settings for a part of the height (source of 02.08, read 2026-12-19)
 
+For boxes, cylinders and meshes, see “Regions of any shape” below.
+
 - `Metadata/layer_config_ranges.xml` gives a range of Z its own settings: `<object id="N">` with N = position of the object in the
   model from 1, then `<range min_z max_z>` with `<option opt_key="...">`. It accepts `layer_height` and each setting that Bambu keeps per
   region (walls, speeds, infill, shells). It ignores settings of the object or the print, such as wall generator, wall order and accelerations.
@@ -88,6 +90,7 @@ From Bambu's source code, and from slices with version 02.08.02.61.
   X0 Y0 before it looks if a modifier touches the model. The boxes are then not in the same place. A small modifier away from the middle
   has no effect, and nothing says so. Seen with boxes around a pin in a range from 20.5 to 32 mm: without the range they worked. `shapes.wide` adds two needles of
   0.01 mm beside the model, so that the box of the shape is larger than the model. Then all shapes worked. The user's own modifiers do not get this; the report warns.
+  A lock in a shape also writes ranges, because it sets the height of full layers. The warning first forgot this (corrected 2026-12-23).
 - The slicer cuts each layer at its middle. If a shape starts exactly there, rounding decides. `shapes.TIE` moves each shape down by 0.001 mm,
   so that Bambu Studio and `lock.py` agree.
 - The walls of two regions are printed without a cut only if number of walls, wall speeds, widths, gap fill, bridge speed and some more are equal

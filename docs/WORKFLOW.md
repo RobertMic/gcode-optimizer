@@ -46,6 +46,8 @@ be fast". The assistant finds the places and gives each region its own sliders, 
 - A region is a shape in the model: a box, a cylinder or any closed 3D model that you draw. It can also be a range of heights over the full plate.
   Regions can be side by side at the same height.
 - A layer has one height everywhere. If a region needs thin layers, all of the print has thin layers there. This costs time.
+- A shape must end a little outside the surface that it is for, at least 0.5 mm. If not, a thin strip there prints with the other settings. The
+  report warns about this at the sides of the shape, but not above and below it.
 - Where the side of a region goes through the model, there can be a visible line, and the part is weaker there. The report says for which regions.
 - Each region with its own sliders makes the search longer.
 - The report shows each region with its settings. No part is printed this way yet, so examine the first one well.
@@ -63,7 +65,8 @@ lock, and uses them only where you need them. The sliders decide the rest.
 - The lock applies only in the shape that you give it. But the full layer gets the layer height of the lock.
 - The report shows what is different in that region, and warns if only the earlier print had a brim.
 
-Example from the G-code of an ABS part: 1h49m and not 2h46m, with the same pin sizes. No part is printed with a lock yet, so check the
+Example from the G-code of an ABS part: 1h42m and not 2h46m, with the same pin sizes. Two boxes around the pins had the lock, the base was strong,
+and the top had good quality. No part is printed with a lock yet, so check the
 fit of the first one. Commands: [CLI.md](CLI.md#the-same-fit-again-a-lock).
 
 ## What matters to you

@@ -1081,8 +1081,8 @@ def run(a, cfg, loaded=None):
                 free = swaps.loaded_pick(model, loaded['slots'], ends, None, sliders)[0]['pick']
                 if why := swaps.wrong_plate(free, ends, loaded['plate'], cfg['plates']):
                     why_not = why_not and why
-                    warn.append('WRONG PLATE: ' + why + (
-                        f". This file uses {' and '.join(dict.fromkeys(f"{filaments.title(s)} ({s['slot']})" for s in pick))} instead" if pick else ''))
+                    used_spools = ' and '.join(dict.fromkeys(f"{filaments.title(s)} ({s['slot']})" for s in pick or ()))
+                    warn.append('WRONG PLATE: ' + why + (f'. This file uses {used_spools} instead' if pick else ''))
             except filaments.NoFilament:
                 pass
         if loaded['plate'] and types and pcfg.get('curr_bed_type') not in (None, loaded['plate']):
